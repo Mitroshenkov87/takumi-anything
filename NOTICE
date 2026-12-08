@@ -20,6 +20,7 @@ list (author, source, license) is in ATTRIBUTION.md.
 - Inter (assets/fonts/) — SIL Open Font License 1.1. See assets/fonts/OFL-Inter.txt.
 - JetBrains Mono (assets/fonts/) — SIL Open Font License 1.1. See assets/fonts/OFL-JetBrainsMono.txt.
 - Archivo (assets/fonts/) — SIL Open Font License 1.1. See assets/fonts/OFL-Archivo.txt.
+- DM Sans (assets/fonts/) — SIL Open Font License 1.1. See assets/fonts/OFL-DMSans.txt.
 - Geist Mono (assets/fonts/) — SIL Open Font License 1.1. See assets/fonts/OFL-GeistMono.txt.
 - Lucide icons (assets/icons/) — ISC License. See assets/icons/LICENSE-lucide.txt.
 - egui default fonts (embedded by the epaint_default_fonts crate):
@@ -32,5 +33,17 @@ list (author, source, license) is in ATTRIBUTION.md.
 
 Rust crates are listed with their licences in the third-party licence bundle shipped with each
 release (see docs/licences.md).
+
+Zword (https://github.com/sai2fast/zword, Apache-2.0) is an optional external decompiler. It is
+not linked or bundled. When asked, Takumi Anything builds commit
+13399e63690f8a15fdede1657a841b2aa420dcf6 into its engine store and runs that program.
+
+The website-language parser uses icu_locale_core 2.3.0 (Unicode ICU4X), unmodified, under
+Unicode-3.0. Copyright © 2020-2024 Unicode, Inc. Its complete license and notices ship in the
+third-party licence bundle; the source and exact version are recorded in ATTRIBUTION.md.
+
+This software is based in part on the work of the Independent JPEG Group: the jpeg-encoder crate,
+built in through craft-image-codecs, is (MIT OR Apache-2.0) AND IJG. Its licence ships in the
+third-party licence bundle; ATTRIBUTION.md records the source and version.
 
 Builds made with craft-fonts (CRAFT_FONTS_DIR) also embed the fonts listed in ATTRIBUTION.md.

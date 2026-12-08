@@ -74,7 +74,8 @@ impl TargetKind for GameKind {
     fn detect(&self, cx: &DetectCx) -> Option<u32> {
         // Built with a game engine (the person picked a game on Make): a game whatever its words
         // say ("Clone <its title> 1:1" never says "game").
-        if game::Builder::from_stack(cx.stack).is_some() {
+        // The Rust default is rewritten to the Bevy stack when the build uses it.
+        if game::Builder::from_stack(cx.stack).is_some() || cx.stack == "Bevy" {
             Some(200)
         // Not plain "player": a video or music player is an app (#953).
         } else if says_play(&cx.request)
@@ -168,7 +169,8 @@ impl TargetKind for GameKind {
         let by_builder = cx.builder_assets.map(|name| builder_assets_note(name, generated));
         if generated {
             by_builder.into_iter().chain([assets_note(cx.ws, cx.image_model)]).collect()
-        } else if !cx.ws.assets().is_empty() {
+        } else if cx.ws.assets().iter().any(|a| !a.file.is_empty()) {
+            // A charge for a failed generation is listed with no file: only saved ones are kept.
             by_builder.into_iter().chain([ASSETS_NOW_OFF.to_string()]).collect()
         } else {
             by_builder.into_iter().collect()

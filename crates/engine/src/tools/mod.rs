@@ -20,6 +20,7 @@ use craft_anything_evidence::{Environment, EvidenceBuilder, ToolError};
 
 pub mod investigation_tools;
 // Readable Markdown/HTML investigation reports from findings + evidence.
+pub mod evidence_groups;
 pub mod native_annotate;
 pub mod native_common;
 pub mod native_formats;
@@ -111,6 +112,7 @@ pub mod python_tools;
 pub mod text_tools;
 // Thin read-only wrappers over optional objdump and rizin.
 pub mod external_disasm_tools;
+pub mod zword_tools;
 // GDB sessions over the machine interface (optional GDB).
 pub mod cutter_tools;
 pub mod gdb_tools;
@@ -122,6 +124,7 @@ pub mod rizin_session_tools;
 pub fn all() -> Vec<crate::ToolSpec> {
     let mut v = Vec::new();
     v.extend(session_tools::specs());
+    v.extend(evidence_groups::specs());
     v.extend(artifact_tools::specs());
     v.extend(js_tools::specs());
     v.extend(web_tools::specs());
@@ -173,6 +176,7 @@ pub fn all() -> Vec<crate::ToolSpec> {
     v.extend(wasm_compare_tools::specs());
     v.extend(packet_tools::specs());
     v.extend(external_disasm_tools::specs());
+    v.extend(zword_tools::specs());
     v.extend(gdb_tools::specs());
     v.extend(rizin_session_tools::specs());
     v.extend(radio_tools::specs());

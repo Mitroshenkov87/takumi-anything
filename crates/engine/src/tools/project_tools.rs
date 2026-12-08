@@ -2,18 +2,24 @@
 //! agent — can list them, read one with its conversation, and answer its questions without the
 //! app. Ids follow docs/tool-ids.md.
 
-use crate::feed;
-use crate::inbox::{Answer, Inbox};
+use crate::inbox::{Answer, Inbox, RequestKind};
 use crate::tool::{Ctx, Effects, Requires, ToolOutput, ToolSpec, Toolset, parse_params, schema_of};
-use crate::workspace::{ACTION_KINDS, ActionKind, Approval, USAGE_FILE, Workspace};
+use crate::workspace::{ACTION_KINDS, ActionKind, Approval, ProjectUsage, USAGE_FILE, Workspace};
+use crate::{ai_requests, feed, journal};
 use craft_anything_evidence::{ErrorCode, ToolError};
 use craft_anything_platform::sync::Mutex;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
+
+pub const AI_REQUESTS_TOOL: &str = "project_ai_requests_show";
+const AI_REQUESTS_COVER: &str = "This covers finished requests to API backends. A request still in progress when the app ended has no record, and agent apps send their own requests, which aren't counted. Requests outside a project, such as model lists and connection tests in Settings, aren't saved.";
+
+/// Sets an unreadable usage.json aside and starts counting again.
+pub const USAGE_RESET_TOOL: &str = "project_usage_reset";
 
 /// Most feed items one call returns.
 const MAX_ITEMS: usize = 200;
@@ -32,6 +38,17 @@ pub fn specs() -> Vec<ToolSpec> {
             run: project_list,
         },
         ToolSpec {
+            id: AI_REQUESTS_TOOL,
+            title: "Show AI requests",
+            summary: "The requests the open project sent to API backends, newest first (paged with offset/limit; one journal day with `day`): when each started, its backend, model and type, whether it was a retry, how long Takumi Anything held it, the time to first data and to first text, the total time, how it ended, its HTTP status, the retry time the service sent and the tokens it reported (null: unknown or none). With a request count, a count for each type, the count of HTTP 429 refusals and the slowest requests.",
+            beginner: "Shows what Takumi Anything asked your AI service, and how long each request took.",
+            toolset: Toolset::Projects,
+            effects: Effects::READ_ONLY,
+            requires: Requires::Nothing,
+            input_schema: schema_of::<AiRequestsParams>,
+            run: project_ai_requests_show,
+        },
+        ToolSpec {
             id: "project_show",
             title: "Show a project",
             summary: "One project: its request, target, stack, status, checks, questions still waiting for an answer, and its conversation (paged with offset/limit, newest last).",
@@ -45,7 +62,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_inbox_answer",
             title: "Answer a project's question",
-            summary: "Answer a question or approval a project is waiting on (an id from project_show): a choice or text for questions, allow (and always) for approvals. The answer reaches a running build at once and is kept in the project's conversation.",
+            summary: "Answer a question or approval a project is waiting on (an id from project_show): a choice or text for questions, allow (and always) for approvals. The answer reaches a running build at once and is kept in the project's conversation. Anyone may answer a question; only the person answers an approval (an agent's call is refused).",
             beginner: "Answers a question the builder asked you.",
             toolset: Toolset::Projects,
             effects: Effects::WRITES_FILESYSTEM.union(Effects::CHANGES_UI_STATE),
@@ -166,7 +183,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_assets_budget",
             title: "Set a project's asset budget",
-            summary: "Set what a project may spend on generated pictures and 3D models (US dollars), or read it with no amount. Shows what's been spent so far.",
+            summary: "Set what a project may spend on generated pictures and 3D models (US dollars), or read it with no amount. Shows what's been spent so far. Only the person raises it: an agent's call may only read or lower it.",
             beginner: "Changes how much a project may spend on generated art.",
             toolset: Toolset::Projects,
             effects: Effects::WRITES_FILESYSTEM,
@@ -177,7 +194,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ToolSpec {
             id: "project_assets_allow",
             title: "Let a project generate assets",
-            summary: "Turn on or off whether the builder may generate pictures and 3D models for a project with the asset service (paid per asset from its asset budget, and only with an asset provider's key; off until the person turns it on), and with `by_builder` whether the connected AI makes assets first with its own abilities (on by default; the service is then the fallback). Leave both out to read them.",
+            summary: "Turn on or off whether the builder may generate pictures and 3D models for a project with the asset service (paid per asset from its asset budget, and only with an asset provider's key), and with `by_builder` whether the connected AI makes assets first with its own abilities (on by default; the service is then the fallback). Off until the person turns it on: an agent's call may only read it or turn it off. Leave both out to read them.",
             beginner: "Chooses whether your game may get generated pictures and 3D models.",
             toolset: Toolset::Projects,
             effects: Effects::WRITES_FILESYSTEM,
@@ -185,7 +202,96 @@ pub fn specs() -> Vec<ToolSpec> {
             input_schema: schema_of::<AllowAssetsParams>,
             run: project_assets_allow,
         },
+        ToolSpec {
+            id: USAGE_RESET_TOOL,
+            title: "Count a project's usage again",
+            summary: "When a project's usage.json can't be read (project_show says `usage_unreadable`), no run can add to it, so nothing more is counted. This moves it aside as usage.unreadable.json, kept in the project folder, and starts a new record: later runs are counted again, and the new figures leave out what came before (`restarted`). A readable usage.json is never replaced.",
+            beginner: "Starts counting a project's AI use again when its record is broken.",
+            toolset: Toolset::Projects,
+            effects: Effects::WRITES_FILESYSTEM,
+            requires: Requires::Nothing,
+            input_schema: schema_of::<UsageResetParams>,
+            run: project_usage_reset,
+        },
     ]
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AiRequestsParams {
+    /// Only this journal day (`YYYY-MM-DD`, UTC); every day when omitted.
+    #[serde(default)]
+    pub day: Option<String>,
+    /// How many of the newest records to skip.
+    #[serde(default)]
+    pub offset: usize,
+    /// At most 500; default 50.
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+fn project_ai_requests_show(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: AiRequestsParams = parse_params(params)?;
+    let root = ctx.session.project.as_ref().map(|pr| pr.root.clone()).ok_or_else(|| {
+        ToolError::unavailable("Request records are kept per project, and no project is open.").with_remediation("Open or create a project (.cany) first.")
+    })?;
+    if p.day.as_deref().is_some_and(|day| !journal::is_day(day)) {
+        return Err(ToolError::invalid("`day` is a journal day, written as YYYY-MM-DD."));
+    }
+    let (days, unlisted) = journal::list_days(&root);
+    let wanted: Vec<String> = days.iter().filter(|d| p.day.as_ref().is_none_or(|day| day == *d)).cloned().collect();
+    let mut found = ai_requests::read(&root, &wanted, || ctx.cancel.check())?;
+    found.unreadable = found.unreadable.saturating_add(unlisted);
+    let total = found.requests.len();
+    let mut by_type = BTreeMap::<ai_requests::RequestType, usize>::new();
+    for request in &found.requests {
+        *by_type.entry(request.request_type).or_default() += 1;
+    }
+    let rate_limited = found.requests.iter().filter(|r| r.result == ai_requests::RequestResult::RateLimited).count();
+    let mut slowest: Vec<&ai_requests::AiRequest> = found.requests.iter().collect();
+    slowest.sort_by_key(|r| std::cmp::Reverse(r.total_ms));
+    slowest.truncate(5);
+    let limit = p.limit.unwrap_or(50).clamp(1, 500);
+    let page: Vec<&ai_requests::AiRequest> = found.requests.iter().skip(p.offset).take(limit).collect();
+    let next = p.offset.saturating_add(page.len());
+    let mut out = json!({
+        "covers": AI_REQUESTS_COVER,
+        "day": p.day,
+        "days": days,
+        "request_count": total,
+        "by_type": by_type,
+        "rate_limited_count": rate_limited,
+        "slowest": slowest,
+        "requests": page,
+        "next_offset": (next < total).then_some(next),
+        "partial": found.unreadable > 0,
+        "unreadable_entries": found.unreadable,
+    });
+    if total == 0
+        && let Some(o) = out.as_object_mut()
+    {
+        let message = match &p.day {
+            _ if found.unreadable > 0 => "Some request records can't be read, and no other AI request is recorded here.".to_string(),
+            Some(day) => format!("No AI requests are recorded for {day}."),
+            None => "No AI requests are recorded here.".to_string(),
+        };
+        o.insert("message".into(), json!(message));
+    }
+    Ok(ToolOutput::Value(out))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UsageResetParams {
+    /// The project's folder.
+    pub project: PathBuf,
+}
+
+fn project_usage_reset(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+    let p: UsageResetParams = parse_params(params)?;
+    let ws = open(&p.project)?;
+    let aside = ProjectUsage::reset(&ws.root)?;
+    Ok(ToolOutput::Value(json!({"project": ws.root.display().to_string(), "set_aside": aside.display().to_string(), "usage": ws.usage().known()})))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -268,14 +374,28 @@ pub struct BudgetParams {
     pub budget_usd: Option<f64>,
 }
 
-fn project_assets_budget(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+/// An AI caller: an MCP client, or a CLI a coding agent Takumi Anything started runs. What the
+/// person allows (approvals, asset spending) is theirs to loosen; such a caller may only tighten it.
+fn agent(ctx: &Ctx<'_>) -> bool {
+    matches!(ctx.caller, crate::Caller::Mcp | crate::Caller::Agent)
+}
+
+fn project_assets_budget(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
     let p: BudgetParams = parse_params(params)?;
     let mut ws = open(&p.project)?;
     if let Some(b) = p.budget_usd {
         if !b.is_finite() || !(0.0..=10_000.0).contains(&b) {
             return Err(ToolError::invalid("budget_usd must be between 0 and 10000."));
         }
-        ws.set_person(|m| m.asset_budget_usd = b)?;
+        let agent = agent(ctx);
+        ws.try_set_person(|m| {
+            if agent && b > m.asset_budget_usd {
+                return Err(ToolError::new(ErrorCode::NoPermission, "An agent can't raise what this project may spend on generated assets.")
+                    .with_remediation("Ask the person to change it in the app (the project's asset budget) or with the CLI. An agent may lower it."));
+            }
+            m.asset_budget_usd = b;
+            Ok(())
+        })?;
     }
     Ok(ToolOutput::Value(json!({"budget_usd": ws.manifest.asset_budget_usd, "spent_usd": ws.assets_spent()})))
 }
@@ -294,11 +414,19 @@ pub struct AllowAssetsParams {
     pub by_builder: Option<bool>,
 }
 
-fn project_assets_allow(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+fn project_assets_allow(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
     let p: AllowAssetsParams = parse_params(params)?;
     let mut ws = open(&p.project)?;
     if let Some(allow) = p.allow {
-        ws.set_person(|m| m.generate_assets = allow)?;
+        let agent = agent(ctx);
+        ws.try_set_person(|m| {
+            if agent && allow && !m.generate_assets {
+                return Err(ToolError::new(ErrorCode::NoPermission, "An agent can't turn on generated assets for this project.")
+                    .with_remediation("Ask the person to turn it on in the app (the project's assets) or with the CLI. An agent may turn it off."));
+            }
+            m.generate_assets = allow;
+            Ok(())
+        })?;
     }
     if let Some(by_builder) = p.by_builder {
         ws.set_person(|m| m.assets_by_builder = by_builder)?;
@@ -365,9 +493,9 @@ fn project_build_finish(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput,
     let p: FinishParams = parse_params(params)?;
     let mut ws = open(&p.project)?;
     ws.set_status(Status::Ready, CALLED_DONE)?;
-    let mut items = feed::load(&ws);
+    let mut items = feed::load_for_write(&ws);
     items.push(feed::FeedItem::Step { step: Step::Done, text: CALLED_DONE.into() });
-    feed::save(&ws.root, &items)?;
+    feed::save(&ws.root, &mut items)?;
     Ok(ToolOutput::Value(json!({"project": ws.root, "status": ws.manifest.status})))
 }
 
@@ -459,21 +587,24 @@ fn project_approvals_set(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput,
             // to loosen, from the app or the CLI. Checked with Auto mode on and off, so switching it
             // later doesn't hand over what the agent changed (an unchosen kind set to its default
             // now, or a refusal given back to a default that asks).
-            let agent = matches!(ctx.caller, crate::Caller::Mcp | crate::Caller::Agent);
-            let looser = [true, false]
-                .into_iter()
-                .any(|auto| chosen.unwrap_or_else(|| kind.default_in(auto)).strictness() < ws.manifest.approval(kind, auto).strictness());
-            if agent && looser {
-                return Err(ToolError::new(ErrorCode::NoPermission, format!("An agent can't loosen what \"{}\" gets in this project.", kind.name()))
-                    .with_remediation("Ask the person to change it in the app (the project's approvals) or with the CLI."));
-            }
-            ws.set_person(|m| match chosen {
-                Some(a) => {
-                    m.approvals.insert(kind, a);
+            // Compared with the approvals as saved now, in the save itself.
+            let agent = agent(ctx);
+            ws.try_set_person(|m| {
+                let looser =
+                    [true, false].into_iter().any(|auto| chosen.unwrap_or_else(|| kind.default_in(auto)).strictness() < m.approval(kind, auto).strictness());
+                if agent && looser {
+                    return Err(ToolError::new(ErrorCode::NoPermission, format!("An agent can't loosen what \"{}\" gets in this project.", kind.name()))
+                        .with_remediation("Ask the person to change it in the app (the project's approvals) or with the CLI."));
                 }
-                None => {
-                    m.approvals.remove(&kind);
+                match chosen {
+                    Some(a) => {
+                        m.approvals.insert(kind, a);
+                    }
+                    None => {
+                        m.approvals.remove(&kind);
+                    }
                 }
+                Ok(())
             })?;
         }
         (Some(_), None) => return Err(ToolError::invalid("mode is needed with kind: allow, ask, refuse or default")),
@@ -585,7 +716,10 @@ fn summary(ws: &Workspace) -> Value {
         "usage_unreadable": usage_unreadable,
     });
     if usage_unreadable && let Some(o) = out.as_object_mut() {
-        o.insert("usage_note".into(), json!(format!("The project's {USAGE_FILE} couldn't be read, so what its builds used and spent isn't known.")));
+        o.insert(
+            "usage_note".into(),
+            json!(format!("The project's {USAGE_FILE} couldn't be read, so what its builds used and spent isn't known, and no run adds to it. {USAGE_RESET_TOOL} sets it aside and starts counting again.")),
+        );
     }
     out
 }
@@ -606,7 +740,7 @@ fn project_list(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolErro
 fn project_show(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
     let p: ShowParams = parse_params(params)?;
     let ws = open(&p.project)?;
-    let items = feed::load(&ws);
+    let items = feed::for_display(&ws);
     let limit = p.limit.unwrap_or(MAX_ITEMS).clamp(1, MAX_ITEMS);
     let offset = p.offset.unwrap_or_else(|| items.len().saturating_sub(limit)).min(items.len());
     let page: Vec<&feed::FeedItem> = items.iter().skip(offset).take(limit).collect();
@@ -620,15 +754,17 @@ fn project_show(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolErr
     Ok(ToolOutput::Value(out))
 }
 
-fn project_inbox_answer(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
+fn project_inbox_answer(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
     let p: AnswerParams = parse_params(params)?;
     let ws = open(&p.project)?;
     let inbox = Inbox::new(ws.inbox_dir());
-    // Taken before it's answered: the session that asked may read and remove it right after.
-    let Some(question) = inbox.pending().into_iter().find(|r| r.id == p.id) else {
-        return Err(ToolError::new(ErrorCode::NotFound, format!("No question {} is waiting in this project.", p.id))
-            .with_remediation("Use project_show to see the questions still waiting."));
-    };
+    // An approval lets the builder do what the person is asked about (spend past the budget,
+    // publish, run code), so only the person answers one. A request that has ended reports why
+    // when answered below.
+    if agent(ctx) && inbox.request_kind(&p.id)? == Some(RequestKind::Approval) {
+        return Err(ToolError::new(ErrorCode::NoPermission, "An agent can't answer an approval: only the person allows what the builder asked for.")
+            .with_remediation("Ask the person to answer it in the app (the project's inbox) or with the CLI. An agent may answer the builder's questions."));
+    }
     let answer = Answer { choice: p.choice, text: p.text, allow: p.allow, always: p.always };
     let shown = match answer.allow {
         Some(true) if answer.always => "Always allowed".to_string(),
@@ -636,11 +772,7 @@ fn project_inbox_answer(_ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput,
         Some(false) => "Not allowed".to_string(),
         None => answer.as_text(),
     };
-    inbox.answer(&p.id, &answer)?;
-    // Into the saved conversation; a running build keeps answers it finds there when it saves.
-    if let Err(e) = feed::record_answer(&ws, &question, &shown) {
-        log::warn!("answer not added to the conversation: {}", e.message);
-    }
+    inbox.answer_recorded(&ws, &p.id, &answer, &shown)?;
     Ok(ToolOutput::Value(json!({"answered": p.id, "shown": shown})))
 }
 
@@ -714,7 +846,6 @@ fn folder_to_open(ws: &Workspace, app: bool, pin: Option<u32>) -> Result<PathBuf
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inbox::RequestKind;
     use crate::workspace::TargetRef;
     use crate::{CallOptions, Caller, Engine};
 
@@ -785,6 +916,17 @@ mod tests {
         let list = e.call("project_list", json!({"projects_dir": d.path()}), CallOptions::new(Caller::Cli)).unwrap().to_json();
         assert_eq!(list["result"]["projects"][0]["usage_unreadable"], true);
 
+        assert!(bad["usage_note"].as_str().unwrap().contains(USAGE_RESET_TOOL));
+
+        // Set aside, it's counted again, and said to leave out what came before.
+        let reset = e.call(USAGE_RESET_TOOL, json!({"project": ws.root}), CallOptions::new(Caller::Cli)).unwrap().to_json()["result"].clone();
+        assert_eq!(reset["usage"]["restarted"], true, "{reset}");
+        assert!(ws.root.join(crate::workspace::USAGE_SET_ASIDE).is_file());
+        let counted = show();
+        assert_eq!((counted["usage_unreadable"].clone(), counted["usage"]["restarted"].clone()), (json!(false), json!(true)), "{counted}");
+        let readable = e.call(USAGE_RESET_TOOL, json!({"project": ws.root}), CallOptions::new(Caller::Cli)).unwrap_err();
+        assert!(readable.message.contains("can be read"), "{readable:?}");
+
         std::fs::write(ws.root.join(USAGE_FILE), br#"{"version":1,"cost_usd":2.5,"priced":true}"#).unwrap();
         let known = show();
         assert_eq!((known["usage_unreadable"].clone(), known["usage"]["cost_usd"].clone()), (json!(false), json!(2.5)), "{known}");
@@ -808,11 +950,13 @@ mod tests {
     /// it folded anything.
     #[test]
     fn a_plan_is_folded_by_its_tool_and_says_whether_it_did() {
-        use crate::feed::{FeedItem, PlanStep, UserItem, save, visible_plan};
+        use crate::feed::{FeedItem, PlanStep, load_for_write, save, visible_plan};
         let d = tempfile::tempdir().unwrap();
         let ws = Workspace::create(d.path(), "Game", "A game", TargetRef::None).unwrap();
         let steps = vec![PlanStep { text: "Lay out".into(), doing: "Laying out".into(), status: crate::feed::PlanStatus::Todo }];
-        save(&ws.root, &[FeedItem::User(UserItem::Text("A game".into())), FeedItem::Plan(steps)]).unwrap();
+        let mut items = load_for_write(&ws);
+        items.push(FeedItem::Plan(steps));
+        save(&ws.root, &mut items).unwrap();
         let e = Engine::new(crate::testing::session());
         let fold = || e.call("project_plan_fold", json!({"project": ws.root}), CallOptions::new(Caller::Cli)).map(|o| o.to_json()["result"]["folded"].clone());
         assert_eq!(fold().unwrap(), true);
@@ -831,6 +975,62 @@ mod tests {
         assert!(Workspace::open(&ws.root).unwrap().manifest.generate_assets, "saved with the project");
         assert_eq!(call(json!({"project": ws.root, "allow": false})).unwrap()["generate_assets"], false);
         assert!(call(json!({"project": ws.root, "allow": "yes"})).is_err());
+    }
+
+    /// An approval is the person's to give: an agent (over MCP, or a CLI a builder runs) can't
+    /// answer one, though it may answer a question; the person can answer either.
+    #[test]
+    fn only_the_person_answers_an_approval() {
+        let d = tempfile::tempdir().unwrap();
+        let ws = Workspace::create(d.path(), "Game", "A game", TargetRef::None).unwrap();
+        let inbox = Inbox::new(ws.inbox_dir());
+        let e = Engine::new(crate::testing::session());
+        let answer = |caller, id: &str, p: Value| {
+            let mut p = p;
+            p["project"] = json!(ws.root);
+            p["id"] = json!(id);
+            e.call("project_inbox_answer", p, CallOptions::new(caller))
+        };
+        for caller in [Caller::Mcp, Caller::Agent] {
+            let approval = inbox.post(RequestKind::Approval, "Run `npm publish`", "", vec![], false, Some("publish".into())).unwrap();
+            let refused = answer(caller, &approval, json!({"allow": true})).unwrap_err();
+            assert_eq!(refused.code, ErrorCode::NoPermission, "{caller:?}: {refused:?}");
+            assert!(inbox.pending().iter().any(|r| r.id == approval), "{caller:?}: the approval still waits");
+            let question = inbox.post(RequestKind::Question, "Blue or red?", "", vec!["Blue".into()], true, None).unwrap();
+            assert!(answer(caller, &question, json!({"choice": "Blue"})).is_ok(), "{caller:?} may answer a question");
+            // The person answers the approval.
+            assert!(answer(Caller::Cli, &approval, json!({"allow": true})).is_ok());
+            assert!(inbox.pending().is_empty());
+        }
+    }
+
+    /// What a project may spend on generated assets is the person's to loosen: an agent may read
+    /// it, lower the budget and turn generation off, never the other way.
+    #[test]
+    fn an_agent_may_only_tighten_asset_spending() {
+        let d = tempfile::tempdir().unwrap();
+        let ws = Workspace::create(d.path(), "Game", "A game", TargetRef::None).unwrap();
+        let e = Engine::new(crate::testing::session());
+        let call = |caller, id: &str, p: Value| e.call(id, p, CallOptions::new(caller));
+        let saved = || Workspace::open(&ws.root).unwrap().manifest;
+        for caller in [Caller::Mcp, Caller::Agent] {
+            let before = saved().asset_budget_usd;
+            let raised = call(caller, "project_assets_budget", json!({"project": ws.root, "budget_usd": before + 10.0})).unwrap_err();
+            assert_eq!(raised.code, ErrorCode::NoPermission, "{caller:?}: {raised:?}");
+            assert_eq!(saved().asset_budget_usd, before, "{caller:?}: unchanged");
+            assert!(call(caller, "project_assets_budget", json!({"project": ws.root, "budget_usd": before / 2.0})).is_ok());
+            assert!(saved().asset_budget_usd < before, "{caller:?} may lower it");
+
+            assert!(!saved().generate_assets);
+            let on = call(caller, "project_assets_allow", json!({"project": ws.root, "allow": true})).unwrap_err();
+            assert_eq!(on.code, ErrorCode::NoPermission, "{caller:?}: {on:?}");
+            assert!(!saved().generate_assets, "{caller:?}: still off");
+            // The person turns it on and raises the budget again; the agent may turn it off.
+            call(Caller::Cli, "project_assets_allow", json!({"project": ws.root, "allow": true})).unwrap();
+            call(Caller::Cli, "project_assets_budget", json!({"project": ws.root, "budget_usd": before})).unwrap();
+            assert!(call(caller, "project_assets_allow", json!({"project": ws.root, "allow": false})).is_ok());
+            assert!(!saved().generate_assets, "{caller:?} may turn it off");
+        }
     }
 
     #[test]

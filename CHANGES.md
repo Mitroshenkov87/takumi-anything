@@ -1,6 +1,6 @@
 # Takumi Anything changes
 
-Takumi Anything (formerly OSCraft) is based on Craft Anything by the ArtCraft team
+Takumi Anything (formerly OSCraft) is based on Takumi Anything by the ArtCraft team
 (https://github.com/storytold/craft-anything), modified by Aleksandr Mitroshenkov. The fork starts
 from upstream commit `4f0f744b`; everything below is on top of it. The original history is kept in
 full. Entries below this first one say OSCraft, the name they were made under.

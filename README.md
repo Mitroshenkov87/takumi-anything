@@ -46,6 +46,7 @@ it is here to show what could be added.
 | Devices | Phone / firmware work; red **at your own risk** only for irreversible phone actions (root, flash, unlock, wipe), off by default; CLI `--yes-irreversible` |
 | Assets | By default the **connected AI** makes pictures and 3D models first; fal.ai is the fallback |
 | Modes | Clean room / Deep |
+| Native decompilers | Ghidra stays for Deep mode. **Zword** is a second engine for fast whole-binary decompilation, built from a pinned commit when you ask |
 | UI | Two standard button sizes; flat-vector branding (trowel and wall) |
 | CLI | `takumi-anything-cli` matches the desktop app |
 | Start | Starts from zero; never imports Craft Anything settings |
@@ -91,8 +92,9 @@ Does **not** replace Craft Anything and never reads `%APPDATA%\craft-anything`.
 
 ## Status
 
-Experimental fork / early prototype. Used daily on Windows 11. macOS, Linux and FreeBSD packaging
-is inherited from upstream and untested here.
+Experimental fork / early prototype. This release follows Craft Anything 0.7.0
+(`craft-libs` `32764922248316a8888aa68721cda80c368d505b`) and adds Zword beside Ghidra.
+Used daily on Windows 11. macOS, Linux and FreeBSD packaging is inherited from upstream and untested here.
 
 **Responsible use.** Use Takumi Anything on software you own or are allowed to examine. It never
 bypasses DRM, logins or anti-cheat.

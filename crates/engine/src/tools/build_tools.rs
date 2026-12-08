@@ -25,8 +25,6 @@ const MAX_READ_FILE: u64 = 16 * 1024 * 1024;
 const MAX_WRITE: usize = 8 * 1024 * 1024;
 /// Most entries one listing returns.
 const MAX_ENTRIES: usize = 2_000;
-/// Output kept from a command (its tail, where errors are).
-const OUTPUT_TAIL: usize = 24 * 1024;
 /// Folders of build output and dependencies that listings and searches don't go into.
 const SKIP: [&str; 9] = ["node_modules", "target", "vendor", "dist", "build", ".git", "Library", "Temp", "Intermediate"];
 /// Most folder entries one search reads (skipped and failed ones too).
@@ -104,7 +102,7 @@ pub fn specs() -> Vec<ToolSpec> {
         spec(
             "build_command_run",
             "Run a build command",
-            "Run a command in app/ (npm install, npm run build, cargo build, the game engine's build…) and return its exit code and the end of its output. Common build commands go ahead; dev servers and watchers are refused (they never exit); anything else asks the person. Default limit 10 minutes, at most 2 hours.",
+            "Run a command in app/ (npm install, npm run build, cargo build, the game engine's build…) and return its exit code and its output (long output keeps its start and end, so never pipe it into tail or head). Common build commands go ahead; dev servers and watchers are refused (they never exit); anything else asks the person. Default limit 10 minutes, at most 2 hours.",
             "Runs a build step.",
             Effects::LAUNCHES_PROCESS.union(Effects::WRITES_FILESYSTEM).union(Effects::EXECUTES_FOREIGN_CODE),
             schema_of::<CommandParams>,
@@ -544,22 +542,24 @@ fn build_command_run(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, Too
         .cancel_when(move || cancel.is_cancelled())
         .label("the build command")
         .run()?;
-    let tail = |s: String| -> String {
-        let skip = s.len().saturating_sub(OUTPUT_TAIL);
-        let mut start = skip;
-        while !s.is_char_boundary(start) {
-            start += 1;
-        }
-        s.get(start..).unwrap_or_default().to_string()
-    };
+    // The start and the end of each stream (errors are at the end), trimmed here so the model
+    // never pipes into `tail` or `head`, which cmd.exe doesn't have.
+    let (stdout, stderr) = (out.stdout_text(), out.stderr_text());
     let mut v = json!({
         "command": p.command,
         "ran_in": ws.app_place(),
         "exit_code": out.code,
         "succeeded": out.success,
-        "stdout": tail(out.stdout_text()),
-        "stderr": tail(out.stderr_text()),
+        "stdout": crate::command_output::trimmed(&stdout),
+        "stderr": crate::command_output::trimmed(&stderr),
     });
+    // A toolchain the project can't fix (Rust's GNU toolchain without MinGW) is said plainly, so
+    // the builder stops and tells the person instead of searching the computer for it.
+    if !out.success
+        && let Some(hint) = crate::command_output::toolchain_hint(&format!("{stdout}\n{stderr}"))
+    {
+        v["toolchain_problem"] = json!(hint);
+    }
     // A model that reads file paths and commands from one base starts with `cd app`, or makes its
     // project with `cargo new app`, from inside app/.
     let first = p.command.split(['&', ';', '\n']).next().unwrap_or_default().trim().replace('\\', "/");

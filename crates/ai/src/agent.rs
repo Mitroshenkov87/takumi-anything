@@ -454,6 +454,10 @@ pub struct AgentLoop {
     read_windows: BTreeMap<usize, (u8, Option<u64>)>,
     resend: bool,
     held: Duration,
+    /// The most the conversation may take after a server failed on a large request: each such
+    /// failure halves it (down to [`context::SHRINK_FLOOR`]), so a retry never resends the same
+    /// oversized request.
+    shrunk_budget: Option<u64>,
 }
 
 /// How many times a server is asked for its window: before the backend's first turn, and once
@@ -507,7 +511,14 @@ impl AgentLoop {
             self.last_history_estimate = 0;
         }
         let inv = self.host.investigation();
-        self.system = Some(prompt::system_prompt(self.cfg.beginner, self.host.clean_room(), &inv, !lean));
+        let mut system = prompt::system_prompt(self.cfg.beginner, self.host.clean_room(), &inv, !lean);
+        // A builder runs commands on this computer: it's told which system and shell they run in.
+        if self.cfg.lean_for_local {
+            system.push_str("\n\n## This computer\n");
+            system.push_str(&prompt::build_shell_note());
+            system.push('\n');
+        }
+        self.system = Some(system);
         self.system_lean = lean;
         if self.cfg.lean_for_local
             && let Some(slot) = self.chain.get(self.current)
@@ -714,7 +725,30 @@ impl AgentLoop {
         let configured = if self.cfg.context_tokens == 0 { slot.map(|s| s.context_tokens).unwrap_or(0) } else { self.cfg.context_tokens };
         let refused = self.server_windows.get(&self.current).copied();
         let read = self.read_windows.get(&self.current).and_then(|(_, window)| *window);
-        context_budget_from(configured, refused, read, slot.is_some_and(|s| s.local))
+        let budget = context_budget_from(configured, refused, read, slot.is_some_and(|s| s.local));
+        // A builder resends its conversation at every step: kept well below the model's window
+        // unless the person set a budget.
+        let budget = if self.cfg.lean_for_local && configured == 0 { budget.min(context::BUILDER_CONTEXT_TOKENS) } else { budget };
+        self.shrunk_budget.map_or(budget, |shrunk| budget.min(shrunk))
+    }
+
+    /// After a server failed on this request without answering: when the request was large, lower
+    /// the budget to half its size and say so, and return true; a small request is left as it is.
+    fn shrink_after_server_error(&mut self, system: &str, tools: &[ToolDef]) -> bool {
+        let size = context::estimate_tokens(&self.history).saturating_add(context::estimate_overhead(system, tools));
+        if size <= context::SHRINK_FLOOR {
+            return false;
+        }
+        let to = (size / 2).max(context::SHRINK_FLOOR);
+        self.shrunk_budget = Some(self.shrunk_budget.map_or(to, |s| s.min(to)));
+        // Measured afresh from the text: the last reported count was for a smaller request.
+        self.last_input = 0;
+        self.last_history_estimate = 0;
+        self.host.journal("context", json!({"action": "shrink_after_server_error", "tokens_before": size, "budget": to}));
+        self.emit(AgentEvent::Status {
+            text: format!("The AI service failed on a large request (about {size} tokens). Making the conversation smaller before trying again…"),
+        });
+        true
     }
 
     /// Ask the current backend's server how large its context window is, so the budget fits the
@@ -912,6 +946,26 @@ impl AgentLoop {
                         if switched || context::estimate_tokens(&self.history) < before {
                             self.resend = true;
                             continue;
+                        }
+                    }
+                    // A server error or a refusal of the request's size on a large request: it isn't
+                    // sent again as it was (0.7.0 resent a huge one after a 502). The conversation is
+                    // made smaller and asked once more here; later retries shrink it again.
+                    if !produced && server_fault(&e) {
+                        let (system, tools) = self.offer();
+                        if self.shrink_after_server_error(&system, &tools) && refitted.insert(self.current) {
+                            let before = context::estimate_tokens(&self.history);
+                            if let Some((usage, cost)) = self.fit_context(&system, &tools) {
+                                msg_usage.add(usage);
+                                *msg_cost = match (*msg_cost, cost) {
+                                    (Some(a), Some(b)) => Some(a + b),
+                                    _ => None,
+                                };
+                            }
+                            if context::estimate_tokens(&self.history) < before {
+                                self.resend = true;
+                                continue;
+                            }
                         }
                     }
                     if !produced && self.current + 1 < self.chain.len() {
@@ -1116,6 +1170,7 @@ impl ApiConversation {
             read_windows: BTreeMap::new(),
             resend: false,
             held: Duration::ZERO,
+            shrunk_budget: None,
         };
         let busy2 = busy.clone();
         std::thread::Builder::new()
@@ -1207,6 +1262,15 @@ impl Conversation for ApiConversation {
     fn is_busy(&self) -> bool {
         self.busy.load(Ordering::SeqCst)
     }
+}
+
+/// A failure the server had with this request that a smaller one may not have: a 5xx (a gateway
+/// may say only "temporary server issue or oversized prompt") or a refusal of its size.
+pub(crate) fn server_fault(e: &ToolError) -> bool {
+    let details = e.details.as_ref();
+    let status = details.and_then(|d| d.get("status")).and_then(Value::as_u64);
+    let said = |k: &str| details.and_then(|d| d.get(k)).and_then(Value::as_bool) == Some(true);
+    matches!(status, Some(413 | 500..=599)) || said("request_too_large") || said("context_overflow")
 }
 
 /// Whether the server itself answered HTTP 429. A rate limit inside a 200 stream also has the number
@@ -1663,6 +1727,34 @@ pub(crate) mod tests {
     }
 
     /// A long conversation is summarised, saved after every message, and resumed in its mode.
+    /// 0.7.0: a gateway answered 502 to a large builder request, and the same request was sent
+    /// again. Now the next request is smaller than the one that failed.
+    #[test]
+    fn a_large_request_a_server_failed_on_is_not_sent_again_as_it_was() {
+        let host = Arc::new(FakeHost { calls: Mutex::default(), journal: Mutex::default() });
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let large = |id: String| turn(vec![Block::ToolUse { id, name: "look".into(), input: json!({"large": true}) }], StopReason::ToolUse);
+        let mut turns: VecDeque<_> = (0..12).map(|i| large(format!("t{i}"))).collect();
+        turns.push_back(Err(crate::http::status_error("Gateway", 502, r#"{"error":{"message":"temporary server issue or oversized prompt"}}"#)));
+        // One answers the summary request if room is made that way; the other ends the turn.
+        turns.push_back(turn(vec![Block::Text { text: "Looked at twelve things.".into() }], StopReason::EndTurn));
+        turns.push_back(turn(vec![Block::Text { text: "done".into() }], StopReason::EndTurn));
+        let script = Scripted { turns, seen: seen.clone() };
+        let slot =
+            ModelSlot { name: "Fake".into(), model: Box::new(script), local: false, effort: None, max_turns: 40, context_tokens: 0, tools: Default::default() };
+        let mut c = ApiConversation::start(host.clone(), vec![slot], LoopConfig { lean_for_local: true, ..LoopConfig::default() }).unwrap();
+        c.send("Build it");
+        drain_until_done(&mut c, |_, _| {});
+        let seen = seen.lock().unwrap();
+        let size = |m: &[Msg]| context::estimate_tokens(m);
+        let failed = size(&seen[12]);
+        assert!(failed > context::SHRINK_FLOOR, "the failed request was large: {failed}");
+        assert!(seen.len() > 13, "asked again after the failure");
+        assert!(size(seen.last().unwrap()) < failed, "the request after the failure is smaller");
+        let journal = host.journal.lock().unwrap();
+        assert!(journal.iter().any(|(kind, entry)| kind == "context" && entry["action"] == "shrink_after_server_error"), "{journal:?}");
+    }
+
     #[test]
     fn a_long_conversation_is_summarised_kept_and_resumed() {
         let d = tempfile::tempdir().unwrap();
@@ -1853,6 +1945,7 @@ pub(crate) mod tests {
             read_windows: BTreeMap::new(),
             resend: false,
             held: Duration::ZERO,
+            shrunk_budget: None,
         };
         let tools = [ToolDef { name: "look".into(), description: "x".repeat(4000), schema: json!({"type": "object"}) }];
 
@@ -1915,6 +2008,7 @@ pub(crate) mod tests {
             read_windows: BTreeMap::new(),
             resend: false,
             held: Duration::ZERO,
+            shrunk_budget: None,
         };
         agent.fit_system();
         assert!(!agent.system_lean, "a 100k budget gets every tool");

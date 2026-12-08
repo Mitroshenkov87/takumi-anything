@@ -249,7 +249,11 @@ impl Activity {
                 // A cost isn't said here: a resumed agent's figure can't be tied to one turn.
                 AgentEvent::TurnDone { input_tokens, output_tokens, tokens_unknown, .. } => {
                     state.going.clear();
-                    let usage = if *tokens_unknown { "token count unknown".into() } else { format!("{input_tokens} tokens in, {output_tokens} out") };
+                    let usage = if *tokens_unknown {
+                        "token count unknown".into()
+                    } else {
+                        format!("{input_tokens} tokens in, {output_tokens} out, summed over all its requests")
+                    };
                     new.push((LineKind::Note, format!("The builder's turn ended ({usage})")));
                 }
                 AgentEvent::Error { message, remediation, log } => {

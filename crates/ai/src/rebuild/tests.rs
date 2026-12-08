@@ -4531,7 +4531,7 @@ impl Conversation for AsksConsent {
 fn a_build_says_why_it_refused_a_tool_that_needs_consent() {
     let d = tempfile::tempdir().unwrap();
     let mut ws = Workspace::create(d.path(), "Sim", "Recreate this game", TargetRef::None).unwrap();
-    let (tx, _rx) = std::sync::mpsc::channel();
+    let (tx, rx) = std::sync::mpsc::channel();
     let mut w = Worker {
         wake: Default::default(),
         engine: Arc::new(Engine::new(craft_anything_engine::testing::session())),
@@ -4558,6 +4558,9 @@ fn a_build_says_why_it_refused_a_tool_that_needs_consent() {
     let [(id, why)] = &builder.refused[..] else { panic!("{:?}", builder.refused) };
     assert_eq!(id, "2");
     assert!(why.contains("plugin_tool") && why.contains("Nobody was asked") && why.contains("`consent`"), "{why}");
+    // Answered without asking anyone, so the activity log isn't told "Asking permission" (0.7.0).
+    let shown: Vec<RunEvent> = rx.try_iter().collect();
+    assert!(!shown.iter().any(|e| matches!(e, RunEvent::Agent(AgentEvent::ConsentNeeded { .. }))), "{shown:?}");
 }
 
 /// A later request's run, reading the project from disk, reminds only a builder that never

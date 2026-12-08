@@ -18,6 +18,14 @@ const TRIMMED_KEEP: usize = 400;
 pub const CLOUD_CONTEXT_TOKENS: u64 = 150_000;
 /// The same for a local model, whose context is usually small.
 pub const LOCAL_CONTEXT_TOKENS: u64 = 24_000;
+/// What a builder's conversation may grow to on a cloud model when the person set no budget:
+/// well below the 128k windows many models have, since a builder resends its whole conversation
+/// at every one of its many steps (0.7.0: a build turn sent over a million tokens in all, and a
+/// provider refused its large requests).
+pub const BUILDER_CONTEXT_TOKENS: u64 = 80_000;
+/// A request at or below this size that a server fails on is retried as it is: it is small enough
+/// that the failure isn't its size. A larger one is made smaller first.
+pub const SHRINK_FLOOR: u64 = 16_000;
 /// The version of `transcript.json`.
 pub const TRANSCRIPT_VERSION: u32 = 2;
 

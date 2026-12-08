@@ -352,7 +352,13 @@ fn engine_project(b: game::Builder, app: &Path) -> bool {
 pub(super) fn error_lines(out: &str) -> String {
     let lines: Vec<&str> = out.lines().filter(|l| !l.trim().is_empty()).collect();
     let errors: Vec<&str> = lines.iter().copied().filter(|l| l.to_ascii_lowercase().contains("error") || l.contains("licen")).take(12).collect();
-    if errors.is_empty() { lines[lines.len().saturating_sub(12)..].join("\n") } else { errors.join("\n") }
+    let shown = if errors.is_empty() { lines[lines.len().saturating_sub(12)..].join("\n") } else { errors.join("\n") };
+    // A toolchain the project can't fix is said plainly, so neither the person nor the builder
+    // keeps looking for the cause in the code.
+    match craft_anything_engine::command_output::toolchain_hint(out) {
+        Some(hint) => format!("{shown}\n{hint}"),
+        None => shown,
+    }
 }
 
 #[cfg(test)]

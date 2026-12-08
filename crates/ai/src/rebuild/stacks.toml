@@ -64,7 +64,22 @@ steps = "Use Next.js (App Router) + React + TypeScript, exported as a static sit
 [[stack]]
 name = "Python"
 toolchains = ["Python"]
-asked_by = [" in python", " with python"]
+# "A Python program", "a python script", "make it in Python": the language is named as what to
+# write. " python " alone isn't: "a game like the Python installer" names a program to copy.
+asked_by = [
+    " in python",
+    " with python",
+    " using python",
+    " a python program",
+    " a python script",
+    " a python app",
+    " a python game",
+    " a python tool",
+    " python program ",
+    " python script ",
+    " make it python",
+    " in py ",
+]
 found_by = ["pyproject.toml", "requirements.txt", "setup.py"]
 
 # " in go " alone would also match "sign in, go to…", and "python to go" "use Python to go

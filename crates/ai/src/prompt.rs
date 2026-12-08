@@ -45,6 +45,27 @@ pub fn system_prompt(beginner: bool, clean_room: bool, investigation: &str, memo
     format!("{METHOD}{memory}\n\n{}\n\n{mode}\n\n## Investigation so far\n{investigation}\n", if beginner { BEGINNER } else { EXPERIENCED })
 }
 
+/// What a builder is told about the computer its commands run on: the operating system, the
+/// shell `build_command_run` starts, and that long output is already trimmed (in 0.7.0 a builder on
+/// Windows piped `cargo build` into `tail`, which cmd.exe doesn't have).
+pub fn build_shell_note() -> String {
+    build_shell_note_for(std::env::consts::OS)
+}
+
+/// [`build_shell_note`] for the operating system named as [`std::env::consts::OS`] names it.
+pub fn build_shell_note_for(os: &str) -> String {
+    const TRIMMED: &str = "Long command output is already trimmed for you to its start and its end, so never pipe it into tail, head or more.";
+    match os {
+        "windows" => format!(
+            "This computer runs Windows. build_command_run runs each command with cmd.exe, in app/. Use cmd.exe syntax (`&&` to join steps, `dir`, `type`, `where`, `findstr`, `set NAME=value && …`, backslashes in paths). Unix tools such as tail, head, grep, ls, cat, sed, which and rm are not available. {TRIMMED}"
+        ),
+        "macos" => format!("This computer runs macOS. build_command_run runs each command with sh, in app/. {TRIMMED}"),
+        other => {
+            format!("This computer runs {}. build_command_run runs each command with sh, in app/. {TRIMMED}", if other == "linux" { "Linux" } else { other })
+        }
+    }
+}
+
 /// Preamble for an agent CLI, which brings its own system prompt: we add our method and memory
 /// loop, and point it at our MCP tools.
 pub fn cli_preamble(beginner: bool) -> String {
@@ -63,6 +84,15 @@ pub fn choose_effort(configured: Option<Effort>) -> Effort {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_builder_is_told_its_os_and_shell() {
+        let windows = build_shell_note_for("windows");
+        assert!(windows.contains("Windows") && windows.contains("cmd.exe") && windows.contains("tail"), "{windows}");
+        let linux = build_shell_note_for("linux");
+        assert!(linux.contains("Linux") && linux.contains("sh") && !linux.contains("cmd.exe"), "{linux}");
+        assert!(build_shell_note().contains(if cfg!(windows) { "cmd.exe" } else { "with sh" }));
+    }
 
     #[test]
     fn prompt_switches_mode_and_effort() {

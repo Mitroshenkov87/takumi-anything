@@ -785,10 +785,22 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                         }
                     } else if let Some(current) = model_in_use {
                         controls(ui, |ui| {
-                            ui.add(
-                                egui::Label::new(RichText::new(trf("Model: {model}", &[("model", &current)])).color(t.text_faint).size(theme::CAPTION))
-                                    .truncate(),
-                            );
+                            let changing = !local && app.model_picker.as_ref().is_none_or(|(name, _)| name != &b.name);
+                            let link_width = if changing && ui.layout().is_horizontal() {
+                                ui.painter().layout_no_wrap(tr("Change…"), egui::FontId::proportional(theme::CAPTION), t.accent_ink).size().x
+                                    + ui.spacing().item_spacing.x
+                            } else {
+                                0.0
+                            };
+                            let model =
+                                egui::WidgetText::from(RichText::new(trf("Model: {model}", &[("model", &current)])).color(t.text_faint).size(theme::CAPTION))
+                                    .into_galley(
+                                        ui,
+                                        Some(egui::TextWrapMode::Truncate),
+                                        (ui.available_size_before_wrap().x - link_width).max(1.0),
+                                        egui::FontSelection::Default,
+                                    );
+                            ui.add(egui::Label::new(model));
                             match app.model_picker.as_ref().filter(|(n, _)| *n == b.name) {
                                 None => {
                                     if !local && widgets::caption_link(ui, "Change…").clicked() {
@@ -815,8 +827,19 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                                             m.to_string()
                                         }
                                     };
+                                    let available = ui.available_size_before_wrap().x;
+                                    let cancel_width = if ui.layout().is_horizontal() {
+                                        ui.painter().layout_no_wrap(tr("Cancel"), egui::FontId::proportional(theme::CAPTION), t.accent_ink).size().x
+                                            + ui.spacing().item_spacing.x
+                                    } else {
+                                        0.0
+                                    };
+                                    let minimum = 2.0 * ui.spacing().button_padding.x + ui.spacing().icon_width + ui.spacing().icon_spacing;
+                                    let cancel_on_next_row = available < minimum + cancel_width;
+                                    let width = if cancel_on_next_row { available.max(1.0) } else { (available - cancel_width).max(minimum) };
                                     let r = widgets::dropdown(("model", &b.name))
-                                        .width(ui.available_size_before_wrap().x)
+                                        .width(width)
+                                        .height(widgets::dropdown_height(ui))
                                         .selected_text(shown(&picked))
                                         .truncate()
                                         .show_ui(ui, |ui| {
@@ -827,6 +850,9 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                                             }
                                         });
                                     r.response.on_hover_text(&picked);
+                                    if cancel_on_next_row {
+                                        ui.end_row();
+                                    }
                                     if widgets::caption_link(ui, "Cancel").clicked() {
                                         close_picker = true;
                                     }

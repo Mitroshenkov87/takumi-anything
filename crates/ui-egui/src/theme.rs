@@ -401,6 +401,9 @@ pub mod breakpoint {
 /// Extra horizontal room reserved beside the scrolling Settings content.
 pub const SETTINGS_CONTENT_INSET: f32 = 14.0;
 
+/// A dropdown shows nine rows and a half before its list scrolls.
+pub const DROPDOWN_HEIGHT: f32 = 9.5 * (ControlSize::Medium.height() + space::XXS);
+
 /// Icon sizes.
 pub mod icon {
     pub const XS: f32 = 12.0;
@@ -649,8 +652,8 @@ pub fn apply(ctx: &egui::Context, kind: ThemeKind) {
         s.spacing.button_padding = egui::vec2(space::MD, pad_y);
         s.spacing.interact_size = egui::Vec2::splat(ControlSize::Small.height());
         s.spacing.menu_margin = pad::MENU;
-        // A dropdown's list shows nine rows and a half before it scrolls: the half row says there's more.
-        s.spacing.combo_height = 9.5 * (ControlSize::Medium.height() + space::XXS);
+        // The half row says there's more beyond the scrollable list.
+        s.spacing.combo_height = DROPDOWN_HEIGHT;
         s.spacing.window_margin = pad::ROOMY;
         s.spacing.icon_width = icon::SM;
         s.spacing.scroll = scroll_style();

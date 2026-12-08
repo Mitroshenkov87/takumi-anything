@@ -54,21 +54,29 @@ it is here to show what could be added.
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/g-make.png" alt="Make: pick what to recreate, say what you want, press Start" width="100%">
-  <br><sub>Make: pick what to recreate, say what you want, press Start.</sub>
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/g-project.png" alt="Color Lines ready, assets by the connected AI first" width="100%">
-  <br><sub>Color Lines built with Kimi Code — ready, with assets by the connected AI first.</sub>
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/k-7-line-cleared.png" alt="Color Lines with a line cleared" width="48%">
+  <img src="docs/screenshots/h-color-lines-0.7.1.png" alt="Color Lines game built by Takumi Anything 0.7.1" width="40%">
   &nbsp;
-  <img src="docs/screenshots/g-danger-mode.png" alt="At your own risk warning" width="48%">
-  <br><sub>Left: the game running. Right: irreversible phone option (red), at your own risk.</sub>
+  <img src="docs/screenshots/h-settings-ai-dialog-0.7.1.png" alt="Settings, AI: a custom OpenAI-compatible endpoint with model google/gemini-4-neon" width="56%">
+  <br><sub>Left: the Color Lines game Takumi Anything built. Right: Settings → AI with a custom OpenAI-compatible endpoint and Gemini 4 Neon.</sub>
 </p>
+
+<p align="center">
+  <img src="docs/screenshots/h-settings-ai-0.7.1.png" alt="Takumi Anything 0.7.1 with Settings open on the AI tab" width="100%">
+  <br><sub>Takumi Anything 0.7.1, Settings → AI.</sub>
+</p>
+
+## What's new in 0.7.1
+
+- **Build with** stack selector on Make: Automatic, or a stack from the same list as the CLI's `--build-with`.
+- The builder keeps its conversation smaller (about 80,000 tokens unless you set a budget), trims long command output, and its prompt names the computer's system and shell.
+- On Windows, a Rust build that fails for want of `dlltool`, `gcc` or `link.exe` says how to get the toolchain (MSVC or MinGW-w64).
+- The activity log no longer says "Asking permission" for build steps nobody was asked about.
+- A project whose last run failed shows **Failed**; **Needs you** is kept for a real question or approval.
+- Settings re-reads the AI configuration when it opens, so a model set with the CLI (`takumi-anything-cli ai model …`) shows in the app.
+- Settings → AI: the **Cancel** link beside the model list stays on one line, and the model list scrolls inside the dialog.
+- Demo: a Color Lines game built end-to-end from the command line on an OpenAI-compatible endpoint with Gemini 4 Neon in about 6 minutes; 3 of 4 automatic checks passed.
+
+Download: [Takumi Anything 0.7.1 for Windows (x64)](https://github.com/Mitroshenkov87/takumi-anything/releases/tag/v0.7.1).
 
 ## Example: Color Lines
 

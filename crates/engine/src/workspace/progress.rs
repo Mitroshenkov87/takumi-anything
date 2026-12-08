@@ -1,7 +1,7 @@
 //! File progress kept between builder turns and runs. File contents, rather than timestamps,
 //! decide whether the app changed; a successful write of identical bytes is not progress.
 
-use super::{OWN_NAMES, Workspace, rebuilt};
+use super::{rebuilt, Workspace, OWN_NAMES};
 use crate::CancelToken;
 use craft_anything_evidence::{ErrorCode, ToolError};
 use schemars::JsonSchema;
@@ -27,7 +27,11 @@ const STEPS: &[crate::versioned::Step<Value>] = &[v0_to_v1, v1_to_v2];
 const _: () = assert!(STEPS.len() == BUILD_PROGRESS_VERSION as usize);
 
 fn v0_to_v1(doc: &mut Value) -> Result<(), String> {
-    if doc.is_object() { Ok(()) } else { Err("the progress record isn't a JSON object".into()) }
+    if doc.is_object() {
+        Ok(())
+    } else {
+        Err("the progress record isn't a JSON object".into())
+    }
 }
 
 /// Version 2 adds `checked`; a version 1 record has no kept check.

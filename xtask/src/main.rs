@@ -1,10 +1,11 @@
-//! `cargo xtask <layers | locks | status | i18n-coverage | fmt [--check] | tools [--check] | wasm | licenses | schemas [--check] | pending [--count] | secrets [--history] | ci | version [set X.Y.Z] | ico <out.ico> <png>...>`
+//! `cargo xtask <layers | locks | status | i18n-coverage | fmt [--check] | tools [--check] | wasm | licenses | schemas [--check] | pending [--count] | secrets [--history] | changes [--check <base-ref> | --clear] | ci | version [set X.Y.Z] | ico <out.ico> <png>...>`
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod changes;
 mod fmt;
 mod i18n_coverage;
 mod ico;
@@ -52,6 +53,7 @@ fn main() -> ExitCode {
         Some("version") => version(&root, args.get(1).map(String::as_str), args.get(2).map(String::as_str)),
         Some("pending") => pending(&root, args.iter().any(|a| a == "--count")),
         Some("secrets") => secrets::secrets(&root, args.iter().any(|a| a == "--history")),
+        Some("changes") => changes::run(&root, args.get(1..).unwrap_or(&[])),
         Some("ico") => {
             let rest: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
             ico::run(&rest).map_err(|e| eprintln!("ico: {e}")).is_ok()
@@ -62,6 +64,7 @@ fn main() -> ExitCode {
                 && locks::check(&root)
                 && i18n_coverage::check(&root)
                 && secrets::secrets(&root, false)
+                && changes::ci(&root)
                 && fmt::run(&root, true)
                 && run("cargo", &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])
                 && run("cargo", &["test", "--workspace"])
@@ -74,7 +77,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "usage: cargo xtask <layers | locks | status | i18n-coverage | fmt [--check] | tools [--check] | wasm | licenses | schemas [--check] | pending [--count] | secrets [--history] | ci | version [set X.Y.Z] | ico <out.ico> <png>...>"
+                "usage: cargo xtask <layers | locks | status | i18n-coverage | fmt [--check] | tools [--check] | wasm | licenses | schemas [--check] | pending [--count] | secrets [--history] | changes [--check <base-ref> | --clear] | ci | version [set X.Y.Z] | ico <out.ico> <png>...>"
             );
             false
         }
@@ -339,6 +342,7 @@ fn schemas(root: &Path, check: bool) -> bool {
         ("mechanics.schema.json", craft_anything_engine::mechanics::mechanics_schema()),
         ("self-test.schema.json", craft_anything_engine::self_test::self_test_schema()),
         ("ghidra-stopped.schema.json", craft_anything_engine::tools::deep::stop_schema()),
+        ("pseudocode-export.schema.json", craft_anything_engine::tools::program_facts_tools::source_export_schema()),
     ];
     let mut ok = true;
     for (name, schema) in files {

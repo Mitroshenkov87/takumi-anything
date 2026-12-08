@@ -113,6 +113,10 @@ fn program_from_outside(sees: bool) -> String {
 /// Explain saved-profile use without treating it as proof of authentication (#1178).
 pub(super) const SIGNED_IN_NOTE: &str = "The capture used the person's saved sign-in profile and no password page was detected. That does not prove the site accepted the session: a public page or passwordless sign-in step may still be signed out. Use the captured evidence and the person's request, not profile use alone, to decide which pages to rebuild. If the intended signed-in view is unclear, ask the person with core_person_ask before building; this also applies when you cannot see the pictures. Don't make a sign-in page the thing you build unless their request asks for one.";
 
+/// In the Flatpak a missing compiler can't be installed from inside, so the builder says so rather
+/// than working around it (#2783).
+const FLATPAK_NOTE: &str = "Craft Anything is running as a Flatpak here, and its sandbox can't run the computer's compilers and toolchains, and nothing you install outside app/ reaches it. If the build needs one that isn't there (a C compiler or linker, Rust, Go, .NET, Java, Node.js, Unity or Unreal), don't try to install it or work around it: stop and tell the person in plain words that the Flatpak can't build this, and that the AppImage, .deb, .rpm or tarball version of Craft Anything can.";
+
 /// The first message to the builder: the request, the evidence, the kind's goal and stack steps,
 /// the shared rules, then the kind's own sections. `extra`: what the person also said.
 pub(super) fn brief(kind: &dyn TargetKind, cx: &BriefCx, extra: Option<&str>) -> String {
@@ -167,6 +171,9 @@ pub(super) fn brief(kind: &dyn TargetKind, cx: &BriefCx, extra: Option<&str>) ->
     if let Some(note) = start_files_note(m) {
         s.push_str(&format!("\n\n{note}"));
     }
+    if cx.sandboxed {
+        s.push_str(&format!("\n\n{FLATPAK_NOTE}"));
+    }
     if let Some(e) = extra.filter(|e| e.trim() != m.request.trim()) {
         s.push_str(&format!("\n\nThe person also said: \"{e}\""));
     }
@@ -193,9 +200,9 @@ pub(super) fn start_files_note(m: &craft_anything_engine::workspace::Manifest) -
     })
 }
 
-/// Realistic assets with fal.ai: what each tool makes and costs (prices from the asset table,
-/// for the picture model `image_model` names), the budget, where the engine loads them from, and
-/// that every design is original.
+/// Realistic assets with fal.ai, or pictures from the person's ComfyUI server: what each tool makes
+/// and costs (prices from the asset table, for the picture model `image_model` names), the budget,
+/// where the engine loads them from, and that every design is original.
 pub(super) fn assets_note(ws: &Workspace, image_model: Option<&str>) -> String {
     let folder = match game::Builder::from_stack(&ws.manifest.stack) {
         Some(game::Builder::Unity) => "Unity loads them from Assets/, e.g. Assets/Generated/",
@@ -207,13 +214,24 @@ pub(super) fn assets_note(ws: &Workspace, image_model: Option<&str>) -> String {
     let spent = ws.assets_spent();
     let table = Catalogue::built_in();
     // An unknown picture model is reported by the tool itself; the note quotes the default's price.
-    let picture = table.image_model(image_model).or_else(|_| table.image_model(None)).map(|m| m.cost(Shape::Square));
+    let picture = table.image_model(image_model).or_else(|_| table.image_model(None));
+    let local = picture.as_ref().is_ok_and(|m| m.provider == craft_anything_engines::assets::comfyui::ID);
+    let picture = picture.map(|m| m.cost(Shape::Square));
     let (model_cost, picture_cost) = match (table.model_3d(None).map(|m| m.cost(true)), picture) {
         (Ok(model), Ok(picture)) => (format!(" ({} each)", about_usd(model + picture)), format!(" ({})", about_usd(picture))),
         _ => (String::new(), String::new()),
     };
+    let (opening, picture_cost, credits) = if local {
+        (
+            "Realistic assets: pictures come from the person's own ComfyUI server at no cost; 3D models come from fal.ai and need a fal.ai key (without one, assets_model_generate says so, and simple shapes do instead).",
+            " on that server (free)".to_string(),
+            "List each generated file in app/CREDITS.md with what made it: ComfyUI for pictures, fal.ai for 3D models.",
+        )
+    } else {
+        ("Realistic assets: you can make them with fal.ai.", picture_cost, "List each generated file in app/CREDITS.md as made with fal.ai.")
+    };
     format!(
-        "Realistic assets: you can make them with fal.ai. assets_model_generate makes a textured, game-ready low-poly 3D model (GLB) of one object from a description{model_cost}; set faces to the fewest that still look right (about 500-1500 for small props, 2000-5000 for weapons and vehicles, 6000-15000 for main characters) so the game stays fast; assets_image_generate makes a picture{picture_cost} for textures, skies, backgrounds and menu art. This project's asset budget is ${budget:.2} (${spent:.2} used), so spend it on what the player sees most (the main characters, weapons, vehicles and the level's key props) and use simple shapes for the rest. Save each one inside app/ where the engine loads it ({folder}). Every asset is an original design in the original's style: describe what it is, its shape, materials and colours, never a recognisable character, logo or brand artwork. List each generated file in app/CREDITS.md as made with fal.ai."
+        "{opening} assets_model_generate makes a textured, game-ready low-poly 3D model (GLB) of one object from a description{model_cost}; set faces to the fewest that still look right (about 500-1500 for small props, 2000-5000 for weapons and vehicles, 6000-15000 for main characters) so the game stays fast; assets_image_generate makes a picture{picture_cost} for textures, skies, backgrounds and menu art. This project's asset budget is ${budget:.2} (${spent:.2} used), so spend it on what the player sees most (the main characters, weapons, vehicles and the level's key props) and use simple shapes for the rest. Save each one inside app/ where the engine loads it ({folder}). Every asset is an original design in the original's style: describe what it is, its shape, materials and colours, never a recognisable character, logo or brand artwork. {credits}"
     )
 }
 
@@ -458,5 +476,7 @@ fn next_check(api_loop: bool) -> &'static str {
 pub(super) fn follow_up(message: &str, kind: &dyn TargetKind, api_loop: bool) -> String {
     let build = kind.rebuild_words();
     let check = next_check(api_loop);
-    format!("The person asks: \"{message}\"\n\nMake the change in app/, then {build}, fix any errors. {check} Reply with 1-3 plain sentences on what changed.")
+    format!(
+        "The person asks: \"{message}\"\n\nIf the message only asks a question, answer it without changing files. Otherwise, make the requested change in app/, then {build}, fix any errors. {check} Reply with 1-3 plain sentences answering the question or saying what changed."
+    )
 }

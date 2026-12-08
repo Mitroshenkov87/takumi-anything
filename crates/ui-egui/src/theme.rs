@@ -223,7 +223,7 @@ const RADIUS: f32 = 6.0;
 const RADIUS_LG: f32 = 8.0;
 
 fn tokens_id() -> egui::Id {
-    egui::Id::new("craft-anything-theme")
+    egui::Id::new("takumi-anything-theme")
 }
 
 // ---- fonts -------------------------------------------------------------------------------------
@@ -291,17 +291,16 @@ fn font_definitions() -> FontDefinitions {
 /// then the stack's own faces (Ubuntu Regular, Ubuntu Light, egui's defaults), then a script's
 /// bold face from craft-fonts where it has one, then the craft-fonts regular faces. Without the
 /// script bold fallback a heading in Japanese or Chinese fell back to that script's regular face,
-/// so it looked lighter than the Latin beside it (#1808). Script bold faces come after Ubuntu
-/// because BIZ UDPGothic Bold also carries Cyrillic and Greek, and would otherwise draw Russian
-/// headings in a Japanese face.
-fn weighted_families(base: &[String], script_bold: &[String]) -> Vec<(FontFamily, Vec<String>)> {
+/// so it looked lighter than the Latin beside it (#1808). The app's own faces go before the
+/// bold ones because the Japanese and Chinese faces also carry Cyrillic and Greek, at full width.
+fn weighted_families(base: &[String], bold: &[String]) -> Vec<(FontFamily, Vec<String>)> {
     let (craft, own): (Vec<&String>, Vec<&String>) = base.iter().partition(|n| n.starts_with("craft:"));
     [("medium", "Ubuntu-Medium"), ("semibold", "Ubuntu-Bold")]
         .into_iter()
         .map(|(fam, primary)| {
             let mut stack = vec![primary.to_owned()];
             stack.extend(own.iter().map(|n| (*n).clone()));
-            stack.extend(script_bold.iter().cloned());
+            stack.extend(bold.iter().cloned());
             stack.extend(craft.iter().map(|n| (*n).clone()));
             (FontFamily::Name(fam.into()), stack)
         })
@@ -560,6 +559,9 @@ const SCROLL_THUMB_AT_REST: f32 = 0.5;
 /// How far one notch of the mouse wheel scrolls, in points. egui's own step is 40, which takes
 /// two or three turns for what a browser scrolls in one; it still eases to the new place.
 pub const WHEEL_STEP: f32 = 100.0;
+
+/// The default Project prompt viewport cap in a short pane, in points.
+pub const PROMPT_VIEWPORT_FLOOR: f32 = 208.0;
 
 /// Apply a theme: its colours, and the one set of text sizes and spacing both modes use.
 pub fn apply(ctx: &egui::Context, kind: ThemeKind) {
@@ -967,17 +969,17 @@ mod tests {
     /// Japanese or Chinese headings aren't lighter than the Latin beside them.
     #[test]
     fn a_heading_takes_a_scripts_bold_face_before_its_regular_one() {
-        let base = vec!["Ubuntu".to_string(), "craft:japanese:regular".to_string()];
+        let base = vec!["Ubuntu".to_string(), "Ubuntu-Light".to_string(), "craft:japanese:regular".to_string()];
         let bold = vec!["craft:japanese:bold".to_string()];
         let families = weighted_families(&base, &bold);
         let stack = |name: &str| {
             families.iter().find(|(f, _)| f == &FontFamily::Name(name.into())).map(|(_, s)| s.clone()).unwrap_or_else(|| panic!("{name} is installed"))
         };
-        assert_eq!(stack("semibold"), ["Ubuntu-Bold", "Ubuntu", "craft:japanese:bold", "craft:japanese:regular"]);
-        assert_eq!(stack("medium"), ["Ubuntu-Medium", "Ubuntu", "craft:japanese:bold", "craft:japanese:regular"]);
+        assert_eq!(stack("semibold"), ["Ubuntu-Bold", "Ubuntu", "Ubuntu-Light", "craft:japanese:bold", "craft:japanese:regular"]);
+        assert_eq!(stack("medium"), ["Ubuntu-Medium", "Ubuntu", "Ubuntu-Light", "craft:japanese:bold", "craft:japanese:regular"]);
         // Without a script bold face the stack is Ubuntu, then the regular fallbacks.
         let regular_only = weighted_families(&base, &[]);
-        assert_eq!(regular_only[1].1, ["Ubuntu-Bold", "Ubuntu", "craft:japanese:regular"]);
+        assert_eq!(regular_only[1].1, ["Ubuntu-Bold", "Ubuntu", "Ubuntu-Light", "craft:japanese:regular"]);
     }
 
     /// Russian (and Greek) headings use Ubuntu Bold, which has those scripts, and only then the

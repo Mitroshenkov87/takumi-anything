@@ -1,8 +1,8 @@
 //! Real requests through the production download configuration and file transaction.
 use super::*;
 use std::net::TcpListener;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 const PAYLOAD: &[u8] = b"engine archive fixture";

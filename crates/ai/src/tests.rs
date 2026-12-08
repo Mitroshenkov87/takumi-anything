@@ -723,6 +723,57 @@ fn a_failed_save_changes_nothing() {
     assert!(h.backends().is_empty(), "the app shows only what was saved");
 }
 
+#[test]
+fn another_processes_ai_model_is_reloaded_without_replacing_other_settings() {
+    let (h, dir) = hub();
+    let backend = BackendConfig {
+        name: "API".into(),
+        kind: BackendKind::OpenaiCompatible,
+        model: "old-model".into(),
+        base_url: Some("http://127.0.0.1:9/v1".into()),
+        ssh_host: None,
+        enabled: true,
+    };
+    h.add_backend(backend, None).unwrap();
+    let path = dir.path().join("config.toml");
+    let mut external = Settings::load_from(&path);
+    let mut config = AiConfig::from_settings(&external);
+    config.backends.iter_mut().find(|entry| entry.config.name == "API").unwrap().config.model = "new-model".into();
+    external.ai = config.to_table().unwrap();
+    external.language = "external-language".into();
+    external.save_to(&path).unwrap();
+    h.engine.session().settings.language = "in-memory-language".into();
+
+    assert_eq!(h.config().get("API").unwrap().config.model, "old-model");
+    h.reload_ai_from_disk().unwrap();
+
+    assert_eq!(h.config().get("API").unwrap().config.model, "new-model");
+    assert_eq!(h.engine.session().settings.language, "in-memory-language");
+}
+
+#[test]
+fn an_unreadable_settings_file_does_not_clear_the_running_ai_config() {
+    let (h, dir) = hub();
+    h.add_backend(
+        BackendConfig {
+            name: "API".into(),
+            kind: BackendKind::OpenaiCompatible,
+            model: "current-model".into(),
+            base_url: Some("http://127.0.0.1:9/v1".into()),
+            ssh_host: None,
+            enabled: true,
+        },
+        None,
+    )
+    .unwrap();
+    let path = dir.path().join("config.toml");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+
+    assert!(h.reload_ai_from_disk().is_err());
+    assert_eq!(h.config().get("API").unwrap().config.model, "current-model");
+}
+
 /// #261: one bad price made the whole [ai] section read as empty, and adding a backend saved
 /// that over the backends, roles and prices.
 #[test]

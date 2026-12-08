@@ -696,6 +696,20 @@ impl AiHub {
         }
     }
 
+    /// Re-read another process's AI changes without replacing any other in-memory settings.
+    pub fn reload_ai_from_disk(&self) -> Result<(), ToolError> {
+        let edit = self.backend_edits.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        edit.label("Reload AI settings");
+        let mut session = self.engine.session();
+        let loaded = Settings::load_from(&self.settings_path());
+        if let Some(why) = loaded.not_loaded.as_deref().or(session.settings.not_loaded.as_deref()) {
+            return Err(ToolError::new(ErrorCode::BadSettings, format!("AI settings weren't reloaded: {why}")));
+        }
+        AiConfig::from_table(&loaded.ai)?;
+        session.settings.ai = loaded.ai;
+        Ok(())
+    }
+
     /// Save the AI configuration into the settings file, then the session: a save that fails
     /// changes nothing, so the app never shows a backend or role that isn't saved.
     pub fn save_config(&self, cfg: &AiConfig) -> Result<(), ToolError> {

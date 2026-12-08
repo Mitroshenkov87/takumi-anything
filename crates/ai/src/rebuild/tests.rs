@@ -26,7 +26,11 @@ fn kind_of(request: &str, target: &TargetRef, stack: &str) -> &'static str {
     KindRegistry::built_in().detect(request, target, stack).unwrap().id()
 }
 fn brief(ws: &Workspace, k: &str, deep: bool, ghidra: bool, editor: Option<&Path>, assets: bool, extra: Option<&str>) -> String {
-    super::brief(kind(k).as_ref(), &BriefCx { ws, deep, ghidra, editor, assets, image_model: None, builder_assets: None, sees_pictures: true, sandboxed: false }, extra)
+    super::brief(
+        kind(k).as_ref(),
+        &BriefCx { ws, deep, ghidra, editor, assets, image_model: None, builder_assets: None, sees_pictures: true, sandboxed: false },
+        extra,
+    )
 }
 fn refine(k: &str, check: &CheckResult) -> String {
     kind(k).refine(check, true)
@@ -804,7 +808,11 @@ fn said_to_look(text: &str) -> Option<&'static str> {
 #[test]
 fn a_builder_that_cant_see_is_never_sent_to_a_picture() {
     let sees_only = |ws: &Workspace, k: &str, deep: bool, assets: bool, sees_pictures: bool| {
-        super::brief(kind(k).as_ref(), &BriefCx { ws, deep, ghidra: false, editor: None, assets, image_model: None, builder_assets: None, sees_pictures, sandboxed: false }, None)
+        super::brief(
+            kind(k).as_ref(),
+            &BriefCx { ws, deep, ghidra: false, editor: None, assets, image_model: None, builder_assets: None, sees_pictures, sandboxed: false },
+            None,
+        )
     };
     let mut checked = 0;
     // Everything a sighted builder is sent, to show the guard's phrases are still what it's told.
@@ -1683,7 +1691,17 @@ fn a_registered_kind_is_chosen_from_its_words_and_brings_its_checks() {
     assert_eq!(checks.iter().map(|c| c.id()).collect::<Vec<_>>(), ["outline"]);
     let b = super::brief(
         &SlidesKind,
-        &BriefCx { ws: &ws, deep: false, ghidra: false, editor: None, assets: false, image_model: None, builder_assets: None, sees_pictures: true, sandboxed: false },
+        &BriefCx {
+            ws: &ws,
+            deep: false,
+            ghidra: false,
+            editor: None,
+            assets: false,
+            image_model: None,
+            builder_assets: None,
+            sees_pictures: true,
+            sandboxed: false,
+        },
         None,
     );
     assert!(b.contains("What to build: a slide deck."), "{b}");
@@ -1873,7 +1891,17 @@ fn other_pages_of_the_same_site_are_picked_from_its_links() {
     // The brief mentions the other pages only when some were captured.
     let d = tempfile::tempdir().unwrap();
     let ws = Workspace::create(d.path(), "Shop", "Clone it", TargetRef::Website { url: "https://shop.example.com/".into() }).unwrap();
-    let cx = |ws| BriefCx { ws, deep: false, ghidra: false, editor: None, assets: false, image_model: None, builder_assets: None, sees_pictures: true, sandboxed: false };
+    let cx = |ws| BriefCx {
+        ws,
+        deep: false,
+        ghidra: false,
+        editor: None,
+        assets: false,
+        image_model: None,
+        builder_assets: None,
+        sees_pictures: true,
+        sandboxed: false,
+    };
     // #1590: and it always says how to run the site without Takumi Anything.
     assert_eq!(kinds::WebsiteKind.brief_sections(&cx(&ws)), [kinds::website::HOW_TO_RUN]);
     std::fs::create_dir_all(ws.capture_dir()).unwrap();
@@ -4006,7 +4034,17 @@ fn the_connected_ai_makes_assets_first_in_the_brief_when_it_can() {
     ws.save().unwrap();
     let game = kind("game");
     fn cx<'a>(ws: &'a Workspace, builder: Option<&'a str>) -> BriefCx<'a> {
-        BriefCx { ws, deep: false, ghidra: false, editor: None, assets: true, image_model: None, builder_assets: builder, sees_pictures: true, sandboxed: false }
+        BriefCx {
+            ws,
+            deep: false,
+            ghidra: false,
+            editor: None,
+            assets: true,
+            image_model: None,
+            builder_assets: builder,
+            sees_pictures: true,
+            sandboxed: false,
+        }
     }
     let with = game.brief_sections(&cx(&ws, Some("Kimi Code CLI"))).join("\n");
     assert!(with.contains("Kimi Code CLI") && with.contains("own image or 3D generation"), "{with}");

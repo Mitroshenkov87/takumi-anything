@@ -24,9 +24,9 @@ pub mod rea;
 pub mod rizin;
 pub mod table;
 pub mod version;
-pub mod zword;
 #[cfg(feature = "wasm-plugins")]
 pub mod wasm_plugin;
+pub mod zword;
 
 pub use table::{ArchiveFormat, ENGINES, ExternalEngine, Install, PackagePath, Pin};
 pub use version::version_order;

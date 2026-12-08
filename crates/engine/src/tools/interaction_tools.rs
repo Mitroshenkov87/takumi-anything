@@ -771,8 +771,7 @@ pub fn never_unasked(ws: Option<&Workspace>, tool: &str, input: &Value) -> Optio
 /// EDL (`edl`, `qdl`) and MediaTek (`mtk`) phones. Read per command, like [`publishes`].
 fn changes_device(c: &str) -> bool {
     c.split([';', '&', '|', '\n', '(', ')', '`', '{', '}', '<', '>']).any(|part| {
-        let words: Vec<&str> =
-            part.split_whitespace().map(|w| w.trim_matches(|ch: char| matches!(ch, '"' | '\'' | '$'))).filter(|w| !w.is_empty()).collect();
+        let words: Vec<&str> = part.split_whitespace().map(|w| w.trim_matches(|ch: char| matches!(ch, '"' | '\'' | '$'))).filter(|w| !w.is_empty()).collect();
         words.iter().enumerate().any(|(i, w)| changes_device_with(program_name(w), words.get(i + 1..).unwrap_or_default()))
     })
 }
@@ -795,18 +794,7 @@ fn changes_device_with(program: &str, rest: &[&str]) -> bool {
             rest.contains(&"-w")
                 || matches!(
                     sub,
-                    "flash"
-                        | "flashall"
-                        | "flashing"
-                        | "erase"
-                        | "format"
-                        | "oem"
-                        | "update"
-                        | "boot"
-                        | "set_active"
-                        | "wipe-super"
-                        | "snapshot-update"
-                        | "-w"
+                    "flash" | "flashall" | "flashing" | "erase" | "format" | "oem" | "update" | "boot" | "set_active" | "wipe-super" | "snapshot-update" | "-w"
                 )
                 || (sub.starts_with("format:"))
         }

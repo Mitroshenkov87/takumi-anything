@@ -382,9 +382,14 @@
           ]
         },
         {
-          "description": "Waiting for the person (a question, an approval, or after an error).",
+          "description": "Waiting for the person's answer to a question or approval.",
           "type": "string",
           "const": "needs_you"
+        },
+        {
+          "description": "The last run failed; its error and retry remain available.",
+          "type": "string",
+          "const": "failed"
         }
       ]
     },

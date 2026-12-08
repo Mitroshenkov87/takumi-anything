@@ -220,8 +220,10 @@ pub enum Status {
     Inspecting,
     Building,
     Checking,
-    /// Waiting for the person (a question, an approval, or after an error).
+    /// Waiting for the person's answer to a question or approval.
     NeedsYou,
+    /// The last run failed; its error and retry remain available.
+    Failed,
     Ready,
     Stopped,
 }
@@ -234,6 +236,7 @@ impl Status {
             Status::Building => "Building",
             Status::Checking => "Checking",
             Status::NeedsYou => "Needs you",
+            Status::Failed => "Failed",
             Status::Ready => "Ready",
             Status::Stopped => "Paused",
         }

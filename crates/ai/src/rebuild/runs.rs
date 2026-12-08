@@ -118,7 +118,7 @@ impl RunSet {
                 }
                 Err(e) => {
                     let message = e.for_people();
-                    let _ = keep.set_status(Status::NeedsYou, message.clone());
+                    let _ = keep.set_status(Status::Failed, message.clone());
                     out.push((root, RunEvent::Finished { ok: false, message, paused: false }));
                 }
             }
@@ -367,7 +367,7 @@ mod tests {
             );
             assert_eq!(fake.started(), [blocker.root.clone(), next.root.clone()], "{case}: the unreadable request must not reach the starter");
             assert!(set.get(&queued.root).is_none() && set.position(&queued.root).is_none());
-            assert_eq!(Workspace::open(&queued.root).unwrap().manifest.status, Status::NeedsYou);
+            assert_eq!(Workspace::open(&queued.root).unwrap().manifest.status, Status::Failed);
             if let Some(contents) = contents {
                 assert_eq!(std::fs::read(&record).unwrap(), contents, "{case}: the saved bytes remain unchanged");
             } else {
@@ -536,7 +536,7 @@ mod tests {
         let events = set.poll(&hub);
         assert!(events.contains(&(b.root.clone(), RunEvent::Finished { ok: false, message: "No coding agent.".into(), paused: false })), "{events:?}");
         assert!(!set.any_busy());
-        assert_eq!(Workspace::open(&b.root).unwrap().manifest.status, Status::NeedsYou);
+        assert_eq!(Workspace::open(&b.root).unwrap().manifest.status, Status::Failed);
     }
 
     #[test]

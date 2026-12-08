@@ -2523,7 +2523,7 @@ mod picking_up_a_build {
         assert!(feed.iter().any(|i| matches!(i, feed::FeedItem::Error { message, .. } if message.contains(EMPTY_TURN))), "{feed:?}");
         let ws = Workspace::open(&ws.root).unwrap();
         assert!(ws.manifest.checks.is_empty(), "an untouched build isn't checked: {:?}", ws.manifest.checks);
-        assert_eq!(ws.manifest.status, Status::NeedsYou);
+        assert_eq!(ws.manifest.status, Status::Failed);
     }
 
     #[test]
@@ -3451,7 +3451,7 @@ fn a_caught_bug_leaves_a_status_the_person_can_act_on() {
     let (ok, message, paused) = super::run_outcome(panicked, &mut ws);
     assert!(!ok && !paused && message.contains("hit a bug"), "{message}");
     let saved = Workspace::open(&ws.root).unwrap();
-    assert_eq!(saved.manifest.status, Status::NeedsYou, "a project can't be left saying Checking with nothing running");
+    assert_eq!(saved.manifest.status, Status::Failed, "a project can't be left saying Checking with nothing running");
     assert!(saved.manifest.note.contains("hit a bug"), "{}", saved.manifest.note);
     // A pause is not a failure.
     let (ok, message, paused) = super::run_outcome(Ok(Err(ToolError::cancelled())), &mut ws);

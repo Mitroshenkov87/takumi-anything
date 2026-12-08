@@ -1882,12 +1882,12 @@ fn run_outcome(result: Result<Result<String, ToolError>, Box<dyn std::any::Any +
         }
         Ok(Err(e)) => {
             let msg = e.for_people();
-            let _ = ws.set_status(Status::NeedsYou, msg.clone());
+            let _ = ws.set_status(Status::Failed, msg.clone());
             (false, msg, false)
         }
         Err(_) => {
             let msg = "The workflow hit a bug and stopped safely. Your files are untouched.".to_string();
-            let _ = ws.set_status(Status::NeedsYou, msg.clone());
+            let _ = ws.set_status(Status::Failed, msg.clone());
             (false, msg, false)
         }
     }

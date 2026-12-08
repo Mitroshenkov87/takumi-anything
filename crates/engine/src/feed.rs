@@ -403,7 +403,7 @@ pub fn history(ws: &Workspace) -> Vec<FeedItem> {
     if !m.last_reply.is_empty() {
         feed.push(FeedItem::Agent { text: m.last_reply.clone(), streaming: false });
     }
-    if matches!(m.status, Status::NeedsYou) && !m.note.is_empty() {
+    if matches!(m.status, Status::NeedsYou | Status::Failed) && !m.note.is_empty() {
         feed.push(FeedItem::Error { message: m.note.clone(), remediation: None, log: None });
     }
     feed.extend(Inbox::new(ws.inbox_dir()).pending().into_iter().map(|request| FeedItem::Ask { request, answer: None, submission: None }));
@@ -875,6 +875,16 @@ mod tests {
         assert!(matches!(&f[0], FeedItem::User(r) if r.text() == "Clone it"));
         assert!(matches!(f.last(), Some(FeedItem::Ask { answer: None, .. })), "pending questions come back");
         assert_eq!(f.len(), 4);
+    }
+
+    #[test]
+    fn history_keeps_a_failed_runs_error() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::create(d.path(), "x", "Clone it", TargetRef::None).unwrap();
+        ws.set_status(Status::Failed, "The model stopped answering.").unwrap();
+
+        let items = history(&ws);
+        assert!(items.iter().any(|item| matches!(item, FeedItem::Error { message, .. } if message == &ws.manifest.note)), "{items:?}");
     }
 
     #[test]

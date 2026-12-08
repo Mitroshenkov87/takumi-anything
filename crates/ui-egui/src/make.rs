@@ -886,6 +886,7 @@ pub fn status_colors(t: &Tokens, s: Status) -> (egui::Color32, egui::Color32) {
     match s {
         Status::Ready => (t.success, t.raised),
         Status::NeedsYou => (t.warning, t.raised),
+        Status::Failed => (t.danger, t.raised),
         Status::Stopped | Status::New => (t.text_dim, t.raised),
         _ => (t.accent_ink, t.accent_soft),
     }
@@ -916,6 +917,22 @@ mod tests {
         assert!(!app.safe_to_install(), "installing closes the app before the sign-in is saved");
         app.signing_in = None;
         assert!(app.safe_to_install(), "and is fine again once it ends");
+    }
+
+    #[test]
+    fn failure_and_a_pending_question_have_distinct_badges() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws =
+            craft_anything_engine::workspace::Workspace::create(dir.path(), "Project", "Build an app", craft_anything_engine::workspace::TargetRef::None)
+                .unwrap();
+        ws.manifest.status = Status::Failed;
+        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let tokens = Tokens::get(&egui::Context::default());
+
+        assert_eq!(status_shown(&app, &ws, &tokens).0, "Failed");
+        assert_ne!(status_shown(&app, &ws, &tokens).0, Status::NeedsYou.label());
+        app.asking.insert(ws.root.clone());
+        assert_eq!(status_shown(&app, &ws, &tokens).0, "Needs you");
     }
 
     #[test]

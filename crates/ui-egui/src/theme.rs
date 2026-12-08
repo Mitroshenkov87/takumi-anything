@@ -287,20 +287,21 @@ fn font_definitions() -> FontDefinitions {
     fonts
 }
 
-/// The medium and semibold families: Figtree's own weight first, then the app's own faces, then a
-/// script's bold face from craft-fonts where it has one, then the craft-fonts regular faces.
-/// Without the bold fallback a heading in Japanese or Chinese fell back to that script's regular
-/// face, so it looked lighter than the Latin beside it (#1808). The app's own faces go before the
-/// bold ones because the Japanese and Chinese faces also carry Cyrillic and Greek, at full width:
-/// ahead of egui's own face, a Russian label came out half as wide again.
-fn weighted_families(base: &[String], bold: &[String]) -> Vec<(FontFamily, Vec<String>)> {
+/// The medium and semibold families: Ubuntu Medium for labels and Ubuntu Bold for headings,
+/// then the stack's own faces (Ubuntu Regular, Ubuntu Light, egui's defaults), then a script's
+/// bold face from craft-fonts where it has one, then the craft-fonts regular faces. Without the
+/// script bold fallback a heading in Japanese or Chinese fell back to that script's regular face,
+/// so it looked lighter than the Latin beside it (#1808). Script bold faces come after Ubuntu
+/// because BIZ UDPGothic Bold also carries Cyrillic and Greek, and would otherwise draw Russian
+/// headings in a Japanese face.
+fn weighted_families(base: &[String], script_bold: &[String]) -> Vec<(FontFamily, Vec<String>)> {
     let (craft, own): (Vec<&String>, Vec<&String>) = base.iter().partition(|n| n.starts_with("craft:"));
-    [("medium", "Figtree-Medium"), ("semibold", "Figtree-SemiBold")]
+    [("medium", "Ubuntu-Medium"), ("semibold", "Ubuntu-Bold")]
         .into_iter()
         .map(|(fam, primary)| {
             let mut stack = vec![primary.to_owned()];
             stack.extend(own.iter().map(|n| (*n).clone()));
-            stack.extend(bold.iter().cloned());
+            stack.extend(script_bold.iter().cloned());
             stack.extend(craft.iter().map(|n| (*n).clone()));
             (FontFamily::Name(fam.into()), stack)
         })
@@ -969,19 +970,17 @@ mod tests {
     /// Japanese or Chinese headings aren't lighter than the Latin beside them.
     #[test]
     fn a_heading_takes_a_scripts_bold_face_before_its_regular_one() {
-        let base = vec!["Figtree".to_string(), "Ubuntu-Light".to_string(), "craft:japanese:regular".to_string()];
+        let base = vec!["Ubuntu".to_string(), "craft:japanese:regular".to_string()];
         let bold = vec!["craft:japanese:bold".to_string()];
         let families = weighted_families(&base, &bold);
         let stack = |name: &str| {
             families.iter().find(|(f, _)| f == &FontFamily::Name(name.into())).map(|(_, s)| s.clone()).unwrap_or_else(|| panic!("{name} is installed"))
         };
-        // egui's own face (Cyrillic, Greek) stays ahead of the Japanese bold, which has full-width
-        // Cyrillic of its own.
-        assert_eq!(stack("semibold"), ["Figtree-SemiBold", "Figtree", "Ubuntu-Light", "craft:japanese:bold", "craft:japanese:regular"]);
-        assert_eq!(stack("medium"), ["Figtree-Medium", "Figtree", "Ubuntu-Light", "craft:japanese:bold", "craft:japanese:regular"]);
-        // Without a bold face the stack is what it always was.
+        assert_eq!(stack("semibold"), ["Ubuntu-Bold", "Ubuntu", "craft:japanese:bold", "craft:japanese:regular"]);
+        assert_eq!(stack("medium"), ["Ubuntu-Medium", "Ubuntu", "craft:japanese:bold", "craft:japanese:regular"]);
+        // Without a script bold face the stack is Ubuntu, then the regular fallbacks.
         let regular_only = weighted_families(&base, &[]);
-        assert_eq!(regular_only[1].1, ["Figtree-SemiBold", "Figtree", "Ubuntu-Light", "craft:japanese:regular"]);
+        assert_eq!(regular_only[1].1, ["Ubuntu-Bold", "Ubuntu", "craft:japanese:regular"]);
     }
 
     #[test]

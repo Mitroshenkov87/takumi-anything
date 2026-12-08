@@ -153,7 +153,7 @@ fn run_patch(dir: Option<&std::path::Path>, yaml: &str) -> String {
 
 /// A path no run wrote anything to.
 fn missing_overlay() -> String {
-    std::env::temp_dir().join(format!("craft-anything-dsh-{}-missing.yml", std::process::id())).display().to_string()
+    std::env::temp_dir().join(format!("takumi-anything-dsh-{}-missing.yml", std::process::id())).display().to_string()
 }
 
 /// Models every Harness ships with, as `provider/model`.

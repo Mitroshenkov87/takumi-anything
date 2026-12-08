@@ -179,3 +179,5 @@ Let the connected AI make assets first
 Make assets with the service only
 Only for this project. Turn it off in Approvals at any time.
 Show the Zword engine
+Chosen from what you asked for.
+Your request asks for {stack}.

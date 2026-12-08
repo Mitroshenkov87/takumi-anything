@@ -6157,3 +6157,17 @@ fn saved_findings_are_browsed_and_asked_about_by_keyboard() {
         "the message shows its attachment"
     );
 }
+
+/// 0.7.0's missing-toolchain error pointed at "Build with" in the app, which only games had. An
+/// app request now has the choice (its label and the dropdown), and a pick is kept for the start.
+#[test]
+fn make_offers_build_with_for_an_app_and_keeps_the_pick() {
+    let mut h = harness_sized(egui::vec2(1280.0, 900.0), || demo::app(demo::engine(Mode::Beginner, true)));
+    h.state_mut().state.make.request = "Write a program that draws lines".into();
+    h.run_steps(3);
+    assert!(h.get_all_by_label("Build with").count() >= 2, "an app request has the stack choice");
+    h.state_mut().state.make.stack = Some("Python".into());
+    h.run_steps(2);
+    assert_eq!(h.state().state.make.stack.as_deref(), Some("Python"));
+    assert!(h.get_all_by_label("Build with").count() >= 2);
+}

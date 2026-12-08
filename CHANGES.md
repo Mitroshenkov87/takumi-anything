@@ -5,6 +5,27 @@ Takumi Anything (formerly OSCraft) is based on Takumi Anything by the ArtCraft t
 from upstream commit `4f0f744b`; everything below is on top of it. The original history is kept in
 full. Entries below this first one say OSCraft, the name they were made under.
 
+## 0.7.1: builder fixes from a Windows test run
+- A builder's command output is trimmed in the app to its first and last lines, with a line saying
+  how much was left out, so the builder never needs `tail` or `head`. Its system prompt now names
+  the computer's system and shell (cmd.exe on Windows, without Unix tools).
+- A builder's conversation on a cloud model stays under 80,000 tokens unless a budget is set, and
+  a request the AI service fails on (a 5xx error or a refusal of its size) is made smaller before
+  it is sent again instead of being resent as it was. The turn summary says its token count is
+  summed over all the turn's requests.
+- Make has a "Build with" choice for apps, websites and tools (Automatic, or a stack from the same
+  list as the CLI's `--build-with`). "A Python program…" and "a python script…" now pick Python,
+  and a later message such as "make it in Python" moves the project to that stack.
+- The activity log no longer says "Asking permission" for build steps nobody was asked about;
+  real approvals still show their card.
+- Arrows such as "Settings → AI" show in builds without craft-fonts (JetBrains Mono is the last
+  fallback face).
+- On Windows, a Rust build that fails for want of `dlltool`, `gcc` or `link.exe` says how to get
+  the toolchain (the MSVC toolchain with Visual Studio Build Tools, or MinGW-w64), both to the
+  builder and in the build check.
+- The Windows release workflow publishes a GitHub Release only for tag pushes; a manual run on a
+  branch only keeps the installers as the run's artifacts.
+
 ## The Takumi Anything name
 - New name **Takumi Anything** (匠 *takumi*, master craftsman). Binaries `takumi-anything` and
   `takumi-anything-cli`, app id `io.github.mitroshenkov87.takumi-anything`, MCP server name

@@ -169,7 +169,20 @@ fn native_zword_decompile(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput
     let store = prepare_store(ctx)?;
     let args = zword::decompile_args(&store, &file, &p.selector)?;
     let text = invoke(ctx, &args, Duration::from_secs(180))?;
-    page_text(ctx, "native_zword_decompile", subject, params_json(&p), &args, &text, p.offset, p.limit, format!("Zword decompiled {}", p.selector), None)
+    page_text(
+        ctx,
+        PageSpec {
+            op: "native_zword_decompile",
+            subject,
+            params: params_json(&p),
+            args: &args,
+            text: &text,
+            offset: p.offset,
+            limit: p.limit,
+            headline: format!("Zword decompiled {}", p.selector),
+            extra: None,
+        },
+    )
 }
 
 fn native_zword_find(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
@@ -178,7 +191,20 @@ fn native_zword_find(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, Too
     let store = prepare_store(ctx)?;
     let args = zword::find_args(&store, &file, &p.name)?;
     let text = invoke(ctx, &args, Duration::from_secs(180))?;
-    page_text(ctx, "native_zword_find", subject, params_json(&p), &args, &text, p.offset, p.limit, format!("Zword looked up {}", p.name), None)
+    page_text(
+        ctx,
+        PageSpec {
+            op: "native_zword_find",
+            subject,
+            params: params_json(&p),
+            args: &args,
+            text: &text,
+            offset: p.offset,
+            limit: p.limit,
+            headline: format!("Zword looked up {}", p.name),
+            extra: None,
+        },
+    )
 }
 
 fn native_zword_sweep(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, ToolError> {
@@ -195,15 +221,17 @@ fn native_zword_sweep(ctx: &mut Ctx<'_>, params: Value) -> Result<ToolOutput, To
     let text = std::fs::read_to_string(&output).unwrap_or_default();
     page_text(
         ctx,
-        "native_zword_sweep",
-        subject,
-        params_json(&p),
-        &args,
-        &text,
-        p.offset,
-        p.limit,
-        "Zword decompiled the whole program".to_string(),
-        Some(json!({"export_path": output})),
+        PageSpec {
+            op: "native_zword_sweep",
+            subject,
+            params: params_json(&p),
+            args: &args,
+            text: &text,
+            offset: p.offset,
+            limit: p.limit,
+            headline: "Zword decompiled the whole program".to_string(),
+            extra: Some(json!({"export_path": output})),
+        },
     )
 }
 
@@ -227,18 +255,20 @@ fn invoke(ctx: &mut Ctx<'_>, args: &[OsString], timeout: Duration) -> Result<Str
     zword::run(&exe, args, timeout, &ctx.cancel)
 }
 
-fn page_text(
-    ctx: &Ctx<'_>,
-    op: &str,
+struct PageSpec<'a> {
+    op: &'a str,
     subject: craft_anything_evidence::Subject,
     params: Value,
-    args: &[OsString],
-    text: &str,
+    args: &'a [OsString],
+    text: &'a str,
     offset: usize,
     limit: usize,
     headline: String,
     extra: Option<Value>,
-) -> Result<ToolOutput, ToolError> {
+}
+
+fn page_text(ctx: &Ctx<'_>, spec: PageSpec<'_>) -> Result<ToolOutput, ToolError> {
+    let PageSpec { op, subject, params, args, text, offset, limit, headline, extra } = spec;
     let limit = limit.clamp(1, 20_000);
     let total = text.lines().count();
     let page: Vec<&str> = text.lines().skip(offset).take(limit).collect();

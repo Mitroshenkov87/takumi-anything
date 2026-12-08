@@ -110,7 +110,7 @@ or download into them.
 
 ### R0.6 Tool naming
 Owner: maintainers · Status: done
-Craft Anything's own ids, grouped by what a person does (`native_functions_list`,
+Takumi Anything's own ids, grouped by what a person does (`native_functions_list`,
 `web_page_capture`…). Each tool answers to its id (and CLI spelling) only.
 - [x] Id scheme in `docs/tool-ids.md`: `<area>_<object>_<action>` (no dots: MCP and model APIs
       allow only letters, digits, `_` and `-` in tool names)

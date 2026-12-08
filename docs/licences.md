@@ -13,11 +13,17 @@ and how the third-party licence bundle for a release is made.
 - **MPL-2.0 only by name.** It is file-level copyleft, so it is allowed per crate, never broadly:
   today only `option-ext` (via `dirs`), used unmodified. Dual-licensed crates such
   as `self_cell` and `r-efi` pass through their permissive option.
+- **IJG only by name.** The Independent JPEG Group licence is permissive but asks for an
+  acknowledgement: today only `jpeg-encoder` (via `craft-image-codecs`), whose notice is in
+  [`NOTICE`](../NOTICE) and [`ATTRIBUTION.md`](../ATTRIBUTION.md).
 - **We never link or bundle copyleft code** (GPL, LGPL, AGPL, SSPL, EUPL, CC-BY-SA and the like).
 - **Programs we only run may have any licence.** External programs started as separate
-  processes (Ghidra, rizin, tshark, Frida, JADX, Apktool, rtl_433, adb, a browser, an agent
+  processes (Ghidra, Zword, rizin, tshark, Frida, JADX, Apktool, rtl_433, adb, a browser, an agent
   CLI…) are not linked or shipped by us. The person installs them, or we download the
-  upstream release on request; we never copy their code into ours.
+  upstream release on request; we never copy their code into ours. Zword is Apache-2.0.
+  Takumi Anything does not vendor it. `engines_zword_build` fetches commit
+  `13399e63690f8a15fdede1657a841b2aa420dcf6` from <https://github.com/sai2fast/zword>
+  and builds `zword` and `zword-mcp` into the engine store.
 - **Avoid patent-encumbered codecs.** Don't add encoders for H.264/AVC, HEVC/H.265 or AAC. Prefer
   AV1, VP9, Opus, FLAC, PNG and WebP; to decode those formats, use the operating system's codecs.
 

@@ -7,7 +7,6 @@
 //! Everything goes through the `ai_local_*` tools, as from the CLI, except a model download: it
 //! can take an hour, so it runs on its own worker rather than holding the session that whole time.
 
-use crate::engine_ui::progress_bar;
 use crate::i18n::{tr, trf};
 use crate::theme::{self, Tokens};
 use crate::{CraftApp, Done, Pick, widgets};
@@ -190,6 +189,15 @@ fn job_progress(app: &CraftApp, job: Option<u64>) -> Option<(Option<f32>, String
     Some(j.progress().map(|p| (p.fraction, p.message)).unwrap_or((None, tr("Starting…"))))
 }
 
+fn progress_bar(ui: &mut Ui, fraction: Option<f32>, message: &str) {
+    let t = Tokens::get(ui.ctx());
+    let w = ui.available_width().min(420.0);
+    ui.add(widgets::ProgressBar::new(fraction).size(egui::vec2(w, 6.0)).color(t.accent));
+    ui.add_space(theme::space::XS);
+    let pct = fraction.map(|f| format!("{:.0}%  ·  ", f * 100.0)).unwrap_or_default();
+    ui.label(RichText::new(format!("{pct}{message}")).font(theme::mono(theme::CODE)).color(t.text_dim));
+}
+
 fn path_of(v: &Value) -> Option<PathBuf> {
     v.as_str().filter(|s| !s.is_empty()).map(PathBuf::from)
 }
@@ -306,7 +314,7 @@ fn engine_step(app: &mut CraftApp, ui: &mut Ui, status: &Value) {
             faint(ui, crate::short_path(p));
         }
         None if status.is_null() => {
-            ui.spinner();
+            ui.add(widgets::Spinner::new().color(t.accent));
         }
         None => {
             faint(ui, tr("llama.cpp's server. Takumi Anything downloads the official build and checks it against its published checksum."));

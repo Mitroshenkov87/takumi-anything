@@ -639,7 +639,7 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
             ui.set_width(ui.available_width());
             // One left edge for the whole card. The header: the name (shortened, full text on
             // hover), and at its end whether it's the one in use and the way to remove it.
-            widgets::control_line(ui, |ui| {
+            widgets::tall_row(ui, theme::button::ACTION.y, |ui| {
                 icons::show(ui, "bot", theme::icon::LG, if b.enabled { t.accent } else { t.text_faint });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if confirming.as_ref() != Some(&b.name)
@@ -986,7 +986,7 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                     });
                 });
             }
-            ui.add_space(theme::space::MD);
+            ui.add_space(theme::space::SM);
             controls(ui, |ui| {
                 if app.state.backend.as_ref() != Some(&b.name) && widgets::secondary(ui, None, "Use for chat").clicked() {
                     pick = Some(b.name.clone());
@@ -1043,7 +1043,9 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
                     // A key save or forget for this backend is still running: the save could
                     // write the key back after the backend and its key are gone.
                     ui.add_enabled_ui(!app.backend_key_pending.contains(&b.name), |ui| {
-                        if widgets::danger(ui, Some("trash-2"), "Remove it and its key").clicked() {
+                        let response = widgets::danger(ui, Some("trash-2"), "Remove it and its key");
+                        response.scroll_to_me(None);
+                        if response.clicked() {
                             remove = Some(b.name.clone());
                         }
                     });
@@ -1162,14 +1164,18 @@ fn ai(app: &mut CraftApp, ui: &mut Ui) {
     let detected = app.detected.clone().unwrap_or_default();
     widgets::caption(ui, "Found on this computer");
     let tab = ui
-        .horizontal_wrapped(|ui| {
-            let tab = crate::detect_tabs::buttons(ui, &mut app.state.detect_tab, &detected, &app.detect_left_out);
-            if app.detecting {
-                ui.add(crate::widgets::Spinner::new().color(t.accent));
-            } else if widgets::secondary(ui, Some("radar"), "Detect").clicked() {
-                app.detect_backends();
-            }
-            tab
+        .scope(|ui| {
+            ui.spacing_mut().interact_size.y = theme::button::ACTION.y;
+            ui.horizontal_wrapped(|ui| {
+                let tab = crate::detect_tabs::buttons(ui, &mut app.state.detect_tab, &detected, &app.detect_left_out);
+                if app.detecting {
+                    ui.add(crate::widgets::Spinner::new().color(t.accent));
+                } else if widgets::secondary(ui, Some("radar"), "Detect").clicked() {
+                    app.detect_backends();
+                }
+                tab
+            })
+            .inner
         })
         .inner;
     crate::detect_tabs::blurb(ui, tab);

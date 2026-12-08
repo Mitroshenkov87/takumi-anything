@@ -245,7 +245,7 @@ pub fn show(ui: &mut Ui, text: &mut String, attachments: &[PathBuf], b: PromptBo
             // No "more below" fade: the frame after each keystroke the scroll area briefly
             // measures a few points of overflow, and the fade blinked over the line being typed.
             ui.spacing_mut().scroll.fade.strength = 0.0;
-            let height = text_viewport_height(line, b.min_rows, ui.clip_rect().height(), b.viewport_height, b.text_height_limit);
+            let height = text_viewport_height(line, b.min_rows, ui.clip_rect().height(), b.viewport_height, b.text_height_limit).ceil();
             // The feed leaves the box only as much room as it used last frame. Allow the scroll
             // area to claim more than that as the draft grows. It still shrinks to fit short drafts.
             let editor = egui::ScrollArea::vertical().id_salt(id.with("scroll")).min_scrolled_height(height).max_height(height).stick_to_bottom(true);
@@ -256,6 +256,7 @@ pub fn show(ui: &mut Ui, text: &mut String, attachments: &[PathBuf], b: PromptBo
                         .hint_text(&b.hint)
                         .frame(egui::Frame::NONE)
                         .desired_rows(b.min_rows)
+                        .min_size(egui::vec2(0.0, (line * b.min_rows as f32 + theme::space::XS).ceil()))
                         .desired_width(f32::INFINITY)
                         .font(font)
                         // Enter sends; Shift+Enter starts a new line.
@@ -287,12 +288,20 @@ pub fn show(ui: &mut Ui, text: &mut String, attachments: &[PathBuf], b: PromptBo
             }
             ui.add_space(theme::space::XS);
             ui.horizontal(|ui| {
-                if let Some(tip) = b.attach
-                    && icons::button(ui, "paperclip", theme::ControlSize::Medium, false, tip).clicked()
-                {
-                    out.attach = true;
-                }
-                ui.label(RichText::new(tr("Enter to send · Shift+Enter for a new line")).size(theme::CAPTION).color(t.text_faint));
+                let gap = ui.spacing().item_spacing.x;
+                let actions = usize::from(b.send) + usize::from(b.stop_button.is_some());
+                let action_width = if b.send { 32.0 } else { 0.0 }
+                    + if b.stop_button.is_some() { theme::button::ACTION.x } else { 0.0 }
+                    + if actions == 2 { gap } else { 0.0 };
+                let left_width = (ui.available_width() - action_width - if actions == 0 { 0.0 } else { gap }).max(0.0);
+                ui.allocate_ui_with_layout(egui::vec2(left_width, 0.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    if let Some(tip) = b.attach
+                        && icons::button(ui, "paperclip", theme::ControlSize::Medium, false, tip).clicked()
+                    {
+                        out.attach = true;
+                    }
+                    ui.add(egui::Label::new(RichText::new(tr("Enter to send · Shift+Enter for a new line")).size(theme::CAPTION).color(t.text_faint)).wrap());
+                });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if b.send {
                         let ready = !text.trim().is_empty();

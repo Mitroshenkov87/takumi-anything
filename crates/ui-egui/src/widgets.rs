@@ -72,15 +72,15 @@ fn row_from<R>(ui: &mut Ui, height: f32, wrap: bool, add: impl FnOnce(&mut Ui) -
     r
 }
 
-/// A one-line text field drawn like the controls beside it: [`control_height`] tall, its text and
-/// its hint in the control size, centred. Chain `.desired_width`, `.password` and the rest on as usual.
+/// A one-line text field drawn like the buttons beside it: [`theme::button::ACTION`] tall, its text
+/// and its hint in the control size, centred. Chain `.desired_width`, `.password` and the rest on as usual.
 pub fn field<'t>(ui: &Ui, text: &'t mut dyn egui::TextBuffer, hint: &str) -> egui::TextEdit<'t> {
     let font = egui::FontId::proportional(CONTROL_TEXT);
     egui::TextEdit::singleline(text)
         .font(font.clone())
         .hint_text(RichText::new(tr(hint)).font(font))
         .vertical_align(egui::Align::Center)
-        .min_size(Vec2::new(0.0, control_height() - 2.0))
+        .min_size(Vec2::new(0.0, theme::button::ACTION.y))
         .frame(text_field_frame_compact(&Tokens::get(ui.ctx())))
 }
 
@@ -325,12 +325,51 @@ pub fn suggestion(ui: &mut Ui, text: &str) -> Response {
 
 /// A big, radio-like choice with an icon and plain words (and an optional line under them,
 /// empty for none); the chosen one is in the app colour with a tick (so it doesn't rely on
-/// colour alone). It grows taller when the words need it. Tiles that sit beside each other go
-/// through [`choice_tiles`], which keeps them the same height.
+/// colour alone). Every tile is [`theme::button::TILE_HEIGHT`] tall, whatever its words: three
+/// lines in all (a title of one or two, the rest under it), ending in "…" (the whole is a tooltip).
 pub fn choice_tile(ui: &mut Ui, size: Vec2, icon: &str, label: &str, blurb: &str, on: bool) -> Response {
-    let tile = Tile { icon, label, blurb, on };
-    let (title_h, text_h) = tile_text_size(ui, &tile, size.x - TILE_TEXT_INSET);
-    paint_tile(ui, Vec2::new(size.x, size.y.max(text_h + 24.0)), &tile, title_h, text_h)
+    let t = Tokens::get(ui.ctx());
+    let wrap = size.x - TILE_TEXT_INSET;
+    let clipped = |text: String, font: egui::FontId, color: Color32, rows: usize| {
+        let mut job = egui::text::LayoutJob::simple(text, font, color, wrap);
+        job.wrap.max_rows = rows;
+        job.wrap.overflow_character = Some('…');
+        ui.fonts_mut(|f| f.layout_job(job))
+    };
+    let g = clipped(tr(label), theme::medium(theme::BODY), t.text, 2);
+    let sub_rows = if g.rows.len() > 1 { 1 } else { 2 };
+    let sub = (!blurb.is_empty()).then(|| clipped(tr(blurb), egui::FontId::proportional(theme::SMALL), t.text_dim, sub_rows));
+    let cut = g.elided || sub.as_ref().is_some_and(|s| s.elided);
+    let text_h = g.size().y + sub.as_ref().map_or(0.0, |s| s.size().y + 3.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(size.x, theme::button::TILE_HEIGHT), Sense::click());
+    let resp = if cut { resp.on_hover_text(if blurb.is_empty() { tr(label) } else { format!("{}\n{}", tr(label), tr(blurb)) }) } else { resp };
+    let h = hover_t(ui, &resp);
+    let (fill, stroke) = if on {
+        (t.accent_soft, Stroke::new(2.0, t.accent))
+    } else {
+        (theme::mix(t.field, t.hover, h), Stroke::new(1.0, theme::mix(t.card_border, t.field_border, h)))
+    };
+    ui.painter().rect(rect, t.radius, fill, stroke, egui::StrokeKind::Inside);
+    let icon_rect = egui::Rect::from_center_size(egui::pos2(rect.left() + 28.0, rect.center().y), Vec2::splat(24.0));
+    icons::paint(ui, icon_rect, icon, theme::icon::XL, if on { t.accent_ink } else { t.icon });
+    let top = egui::pos2(icon_rect.right() + 12.0, rect.center().y - text_h / 2.0);
+    let title_h = g.size().y;
+    ui.painter().galley(top, g, t.text);
+    if let Some(s) = sub {
+        ui.painter().galley(top + Vec2::new(0.0, title_h + 3.0), s, t.text_dim);
+    }
+    if on {
+        icons::paint(
+            ui,
+            egui::Rect::from_center_size(egui::pos2(rect.right() - 20.0, rect.center().y), Vec2::splat(18.0)),
+            "check",
+            theme::icon::LG,
+            t.accent_ink,
+        );
+    }
+    focus_ring(ui, &resp, rect);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, resp.enabled(), on, tr(label)));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// One choice in a row of [`choice_tiles`].
@@ -826,7 +865,7 @@ pub fn status_chip(ui: &mut Ui, label: &str, fg: Color32, bg: Color32) -> Respon
     let t = Tokens::get(ui.ctx());
     let g = label_galley(ui, label, CONTROL_TEXT, fg);
     let pad = ui.spacing().button_padding;
-    let size = Vec2::new(g.size().x + pad.x * 2.0 + 6.0, control_height());
+    let size = Vec2::new(g.size().x + pad.x * 2.0 + 6.0, theme::button::ACTION.y);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter().rect_filled(rect, t.radius, bg);
     ui.painter().galley_with_override_text_color(rect.center() - g.size() / 2.0, g, fg);

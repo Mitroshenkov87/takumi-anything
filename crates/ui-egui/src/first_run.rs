@@ -58,13 +58,18 @@ fn show_footer(app: &mut CraftApp, ui: &mut Ui, footer: egui::Rect, step: FirstR
         FirstRunStep::Welcome | FirstRunStep::Done => None,
     };
     if let Some((prev, next)) = navigation {
-        let mut back_ui = ui.new_child(egui::UiBuilder::new().id_salt("first-run-back").max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        let nav_width = ((row.width() - theme::space::SM) / 2.0).max(theme::button::ICON.x);
+        let back_rect = egui::Rect::from_min_size(row.min, egui::vec2(nav_width, row.height()));
+        let next_rect = egui::Rect::from_min_size(egui::pos2(row.right() - nav_width, row.top()), egui::vec2(nav_width, row.height()));
+        let mut back_ui =
+            ui.new_child(egui::UiBuilder::new().id_salt("first-run-back").max_rect(back_rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
         let back = widgets::secondary(&mut back_ui, None, "Back");
         progress_left = back.rect.right() + theme::space::SM;
         if back.clicked() {
             app.state.first_run = prev;
         }
-        let mut next_ui = ui.new_child(egui::UiBuilder::new().id_salt("first-run-next").max_rect(row).layout(egui::Layout::right_to_left(egui::Align::Center)));
+        let mut next_ui =
+            ui.new_child(egui::UiBuilder::new().id_salt("first-run-next").max_rect(next_rect).layout(egui::Layout::right_to_left(egui::Align::Center)));
         let next_button = widgets::primary(&mut next_ui, "Continue");
         progress_right = next_button.rect.left() - theme::space::SM;
         if next_button.clicked() {

@@ -2481,9 +2481,6 @@ fn questions_switch(app: &mut CraftApp, ui: &mut Ui) {
         } else {
             beside(ui);
         }
-        if fits {
-            ui.with_layout(right, |ui| questions_controls(app, ui, now, &root, &t));
-        }
     });
     if !fits {
         ui.add_space(theme::space::XS);

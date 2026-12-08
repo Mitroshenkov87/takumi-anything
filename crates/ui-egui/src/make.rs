@@ -135,7 +135,7 @@ pub fn hero(app: &mut CraftApp, ui: &mut Ui, w: f32) {
         // How closely the original may be looked at: in view from the start, chosen once there is one.
         ui.add_space(theme::space::LG);
         reach_choice(app, ui);
-        ui.add_space(theme::space::LG);
+        ui.add_space(theme::space::SM);
         step_title(ui, 2, "Say what you want");
         ui.add_space(theme::space::MD);
         // The example matches the tile picked above (a "recreate this website" hint under
@@ -404,12 +404,11 @@ fn choose_target(app: &mut CraftApp, ui: &mut Ui) {
         ("globe", "A website", website),
         ("app-window", "An app", local == Some(false)),
         ("puzzle", "A game", local == Some(true)),
+        ("sparkles", "Start fresh", scratch),
         ("smartphone", "Devices", devices),
-        ("sparkles", "Nothing — start fresh", scratch),
     ];
-    // One row of five when every word of every name fits its tile (a word is never split),
-    // else three and two, else two and two and one. A name that wraps makes the whole row
-    // taller, so the tiles stay even.
+    // One row of five when every word of every name fits its tile (a word is never split).
+    // Otherwise the original four fill rows of four or two, with Devices on the next row.
     let font = theme::medium(theme::BODY);
     let widest_word = tiles
         .iter()
@@ -417,7 +416,13 @@ fn choose_target(app: &mut CraftApp, ui: &mut Ui) {
         .map(|w| ui.painter().layout_no_wrap(w, font.clone(), t.text).size().x)
         .fold(0.0, f32::max);
     let width_of = |cols: usize| ((avail - gap * (cols as f32 - 1.0)) / cols as f32).floor();
-    let cols = [5, 3, 2].into_iter().find(|c| width_of(*c) - 84.0 >= widest_word).unwrap_or(2);
+    let cols = if width_of(5) - 84.0 >= widest_word {
+        5
+    } else if width_of(4) >= 160.0 {
+        4
+    } else {
+        2
+    };
     let tile_w = width_of(cols);
     let text_h = tiles.iter().map(|(_, label, _)| ui.painter().layout(tr(label), font.clone(), t.text, tile_w - 84.0).size().y).fold(0.0, f32::max);
     let size = Vec2::new(tile_w, (text_h + 24.0).max(60.0));
@@ -436,7 +441,7 @@ fn choose_target(app: &mut CraftApp, ui: &mut Ui) {
         m.found = None;
         m.builder = None;
     }
-    if pick.is_some() && pick != Some(3) {
+    if pick.is_some() && pick != Some(4) {
         (m.devices, m.device) = (false, None);
     }
     match pick {
@@ -446,7 +451,7 @@ fn choose_target(app: &mut CraftApp, ui: &mut Ui) {
         }
         Some(1) => app.pick(Pick::TargetFile),
         Some(2) => app.pick(Pick::TargetFolder),
-        Some(3) => {
+        Some(4) => {
             if !m.devices {
                 (m.devices, m.device, m.target, m.editing_url, m.game) = (true, None, TargetRef::None, false, false);
                 m.url.clear();

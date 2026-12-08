@@ -153,6 +153,12 @@ impl CraftApp {
         let name = unique_name(&name, self.projects.iter().map(|w| w.manifest.name.as_str()));
         let (projects_dir, budget, generate) = (self.settings.projects_dir(), self.settings.assets.budget(), game && draft.generate_assets);
         let by_builder = draft.assets_by_builder.unwrap_or(self.settings.assets.builder_first);
+        // A game's engine, else the stack picked under "Build with" (the same as `--build-with`).
+        let stack: Option<String> = match engine {
+            Some(b) => Some(b.stack().to_string()),
+            None if !game && !draft.mine => draft.stack.clone(),
+            None => None,
+        };
         // The folder, its records and copies of the pictures are written on a worker (a slow or
         // network drive must not freeze the window); `created` starts the build.
         self.creating = Some(self.jobs.spawn(tr("Create the project"), false, move |_| {
@@ -165,7 +171,7 @@ impl CraftApp {
             let mut ws = created.map_err(|e| e.for_people())?;
             // A new project starts with the stack, asset budget and builder from Make; a folder
             // that already held one keeps what the person set there.
-            rebuild::project::apply_new_project_fields(&mut ws, attached, engine.map(|b| b.stack()), budget, generate, by_builder, draft.ai.as_deref())
+            rebuild::project::apply_new_project_fields(&mut ws, attached, stack.as_deref(), budget, generate, by_builder, draft.ai.as_deref())
                 .map_err(|e| e.for_people())?;
             let pictures = ws.add_references(&draft.pictures).err().map(|e| e.message);
             let feed = if attached { feed::for_display_with(&ws, delivery_notice) } else { Vec::new() };

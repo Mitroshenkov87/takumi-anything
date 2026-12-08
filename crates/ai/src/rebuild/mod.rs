@@ -1026,6 +1026,13 @@ impl Worker {
         if ws.manifest.stack.is_empty() {
             ws.manifest.stack = project::first_stack(&opts.kinds, ws, run_deep).ok_or_else(no_kind)?.to_string();
             ws.save()?;
+        } else if let Some(asked) = project::stack_asked_in(&opts.kinds, ws, opts.shown.as_deref().or(opts.message.as_deref())) {
+            // A later message that asks for another stack ("make it in Python") moves the project
+            // to it, as starting again with "Build with" would (0.7.0 kept stopping on the old
+            // stack's missing program).
+            ws.manifest.stack = asked.to_string();
+            ws.save()?;
+            self.emit(RunEvent::Step { step: Step::Build, text: format!("Building with {asked} from now on, as asked.") });
         }
         let kind = opts.kinds.detect(&ws.manifest.request, &ws.manifest.target, &ws.manifest.stack).ok_or_else(no_kind)?;
         self.self_check = Some((kind.clone(), opts.good_enough));
@@ -1682,7 +1689,11 @@ impl Worker {
                 }
                 // A saved session that isn't on this computer isn't the build failing: the turn
                 // starts a new one (or, with nothing to start it from, the run's error says why).
-                if !(matches!(e, AgentEvent::Error { .. }) && agent.session_lost()) {
+                // A consent request was answered just above without asking anyone: the Build tools
+                // ask the person themselves, on a card, when the Approvals setting says to. Shown,
+                // it read "Asking permission" with no card (0.7.0).
+                let answered_here = matches!(e, AgentEvent::ConsentNeeded { .. });
+                if !answered_here && !(matches!(e, AgentEvent::Error { .. }) && agent.session_lost()) {
                     self.emit(RunEvent::Agent(e));
                 }
                 if done {
@@ -1871,12 +1882,12 @@ fn run_outcome(result: Result<Result<String, ToolError>, Box<dyn std::any::Any +
         }
         Ok(Err(e)) => {
             let msg = e.for_people();
-            let _ = ws.set_status(Status::NeedsYou, msg.clone());
+            let _ = ws.set_status(Status::Failed, msg.clone());
             (false, msg, false)
         }
         Err(_) => {
             let msg = "The workflow hit a bug and stopped safely. Your files are untouched.".to_string();
-            let _ = ws.set_status(Status::NeedsYou, msg.clone());
+            let _ = ws.set_status(Status::Failed, msg.clone());
             (false, msg, false)
         }
     }
@@ -2058,7 +2069,7 @@ pub fn builder_backend(cfg: &crate::AiConfig, named: Option<&str>) -> Result<cra
 /// Stops a build whose stack needs a program (`cargo`) this computer doesn't have, with how to get it.
 fn missing_program_stop(stack: &str, have: impl Fn(&str) -> bool, flatpak: bool) -> Result<(), ToolError> {
     let Some((program, from)) = stacks::missing_program(stack, have) else { return Ok(()) };
-    const OTHER_STACK: &str = "start the project again with another stack (\"Build with\" in the app, --build-with in the CLI)";
+    const OTHER_STACK: &str = "ask for another stack in a message (for example \"make it in Python\"), or start the project again with another stack (\"Build with\" in the app, --build-with in the CLI)";
     // Installing it on the computer doesn't help: the Flatpak's sandbox can't run it (#2783).
     let remediation = if flatpak {
         format!(

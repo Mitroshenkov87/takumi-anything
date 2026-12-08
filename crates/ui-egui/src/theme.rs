@@ -284,6 +284,15 @@ fn font_definitions() -> FontDefinitions {
     for (fam, stack) in weighted_families(&base, &bold_fallbacks) {
         fonts.families.insert(fam, stack);
     }
+    // Ubuntu has no arrows (→ ← ↑ ↓) or ⌘, and a build without craft-fonts had nothing else
+    // that does, so "Settings → AI" showed a box (0.7.0 on Windows). JetBrains Mono, already
+    // bundled for code, draws them; it comes last so every other face is tried first.
+    for fam in [FontFamily::Proportional, FontFamily::Name("medium".into()), FontFamily::Name("semibold".into())] {
+        let stack = fonts.families.entry(fam).or_default();
+        if !stack.iter().any(|n| n == "JetBrainsMono") {
+            stack.push("JetBrainsMono".to_owned());
+        }
+    }
     fonts
 }
 
@@ -391,6 +400,9 @@ pub mod breakpoint {
 
 /// Extra horizontal room reserved beside the scrolling Settings content.
 pub const SETTINGS_CONTENT_INSET: f32 = 14.0;
+
+/// A dropdown shows nine rows and a half before its list scrolls.
+pub const DROPDOWN_HEIGHT: f32 = 9.5 * (ControlSize::Medium.height() + space::XXS);
 
 /// Icon sizes.
 pub mod icon {
@@ -640,8 +652,8 @@ pub fn apply(ctx: &egui::Context, kind: ThemeKind) {
         s.spacing.button_padding = egui::vec2(space::MD, pad_y);
         s.spacing.interact_size = egui::Vec2::splat(ControlSize::Small.height());
         s.spacing.menu_margin = pad::MENU;
-        // A dropdown's list shows nine rows and a half before it scrolls: the half row says there's more.
-        s.spacing.combo_height = 9.5 * (ControlSize::Medium.height() + space::XXS);
+        // The half row says there's more beyond the scrollable list.
+        s.spacing.combo_height = DROPDOWN_HEIGHT;
         s.spacing.window_margin = pad::ROOMY;
         s.spacing.icon_width = icon::SM;
         s.spacing.scroll = scroll_style();
@@ -963,6 +975,19 @@ mod tests {
                 }
                 assert!(ctx.fonts_mut(|f| f.has_glyphs(&font, text)), "{script} ({text}) shows as boxes in {font:?}");
             }
+        }
+    }
+
+    /// The arrows and symbols the interface's text uses show in every family, with or without
+    /// craft-fonts (0.7.0 drew "Settings → AI" with a box where the arrow goes).
+    #[test]
+    fn interface_arrows_and_symbols_show_in_every_family() {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
+        let text = "Settings → AI ← ↑ ↓ ⌘ « » × • …";
+        for font in [FontId::proportional(14.0), FontId::monospace(14.0), medium(14.0), semibold(14.0)] {
+            assert!(ctx.fonts_mut(|f| f.has_glyphs(&font, text)), "{text} shows as boxes in {font:?}");
         }
     }
 

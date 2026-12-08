@@ -217,6 +217,7 @@ const PLUMBING: &[(&str, &str)] = &[
     ("deliver", "continues send_message after its attachments are copied"),
     ("show_update_outcome_on_start", "native startup queues the previous helper result for the first window frame; no document action"),
     ("load_agent_model_catalog", "worker dispatch shared by the model picker and its reload action"),
+    ("reload_ai_from_disk", "refreshes the existing AI list when Settings opens; the CLI already writes and lists the same settings"),
     ("check_backend_keys", "a worker that fills the saved-key status rows"),
     ("stuck_banner", "draws what the lock watchdog found; `sync::problems` and its log are the headless side"),
     ("act", "runs a button's tool on a worker (play, preview, open folder)"),

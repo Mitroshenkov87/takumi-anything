@@ -160,6 +160,11 @@ pub fn hero(app: &mut CraftApp, ui: &mut Ui, w: f32) {
         ui.add_space(theme::space::LG);
         ui.horizontal(|ui| {
             crate::builders::built_by(app, ui);
+            // "Build with" sits in this row, so Make is no taller (Start stays in view).
+            if !is_game(&app.kinds, &app.state.make) {
+                ui.add_space(theme::space::LG);
+                stack_choice(app, ui);
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let ready = !app.state.make.request.trim().is_empty()
                     && url_problem(&app.state.make.url).is_none()
@@ -290,6 +295,57 @@ fn engine_choices(app: &mut CraftApp, ui: &mut Ui) {
         let by_builder = app.state.make.assets_by_builder.unwrap_or(app.settings.assets.builder_first);
         crate::engine_ui::assets_toggle(app, ui, on, by_builder);
         extracted_by(app, ui);
+    }
+}
+
+/// The stacks offered under "Build with" for anything but a game: the stack table's, less the
+/// game engines (a game has its own row) and the builder's own choice (that is "Automatic").
+pub(crate) fn offered_stacks() -> Vec<&'static str> {
+    use craft_anything_ai::rebuild::stacks;
+    stacks::catalogue().iter().filter(|s| s.engine.is_none() && s.name != stacks::BUILDERS_CHOICE).map(|s| s.name.as_str()).collect()
+}
+
+/// "Build with" for an app, a website or a tool: Automatic (from the request) or a stack from the
+/// same table as the CLI's `--build-with`, so a missing toolchain can be stepped around here.
+fn stack_choice(app: &mut CraftApp, ui: &mut Ui) {
+    let t = Tokens::get(ui.ctx());
+    let auto = tr("Automatic");
+    let choices = offered_stacks();
+    let mut pick = None;
+    let named = app.kinds.named(&app.state.make.request, &resolve_target(&app.state.make));
+    ui.label(RichText::new(tr("Build with")).size(theme::BODY).color(t.text_dim));
+    let current = app.state.make.stack.clone();
+    let shown = match (&current, named) {
+        (Some(stack), _) => stack.clone(),
+        // The request names a stack: Automatic shows which.
+        (None, Some(stack)) => format!("{auto} ({stack})"),
+        (None, None) => auto.clone(),
+    };
+    let spacing = ui.spacing();
+    let chrome = 2.0 * spacing.button_padding.x + spacing.icon_width + spacing.icon_spacing;
+    let widest = [auto.as_str(), shown.as_str()]
+        .into_iter()
+        .chain(choices.iter().copied())
+        .map(|s| widgets::label_galley(ui, s, widgets::CONTROL_TEXT, t.text).size().x)
+        .fold(0.0_f32, f32::max);
+    let r = widgets::combo(ui, widgets::dropdown("build-with-stack"), (widest + chrome).ceil(), shown, |ui| {
+        if widgets::menu_item(ui, current.is_none(), auto.clone()).on_hover_text(tr("Chosen from what you asked for.")).clicked() {
+            pick = Some(None);
+        }
+        for name in &choices {
+            if widgets::menu_item(ui, current.as_deref() == Some(*name), *name).clicked() {
+                pick = Some(Some((*name).to_string()));
+            }
+        }
+    });
+    // With Automatic, what the request names is said on hover rather than on a line of its own.
+    let r = match named.filter(|_| current.is_none()) {
+        Some(stack) => r.response.on_hover_text(trf("Your request asks for {stack}.", &[("stack", stack)])),
+        None => r.response,
+    };
+    widgets::named(r, "Build with");
+    if let Some(p) = pick {
+        app.state.make.stack = p;
     }
 }
 
@@ -830,6 +886,7 @@ pub fn status_colors(t: &Tokens, s: Status) -> (egui::Color32, egui::Color32) {
     match s {
         Status::Ready => (t.success, t.raised),
         Status::NeedsYou => (t.warning, t.raised),
+        Status::Failed => (t.danger, t.raised),
         Status::Stopped | Status::New => (t.text_dim, t.raised),
         _ => (t.accent_ink, t.accent_soft),
     }
@@ -860,6 +917,22 @@ mod tests {
         assert!(!app.safe_to_install(), "installing closes the app before the sign-in is saved");
         app.signing_in = None;
         assert!(app.safe_to_install(), "and is fine again once it ends");
+    }
+
+    #[test]
+    fn failure_and_a_pending_question_have_distinct_badges() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws =
+            craft_anything_engine::workspace::Workspace::create(dir.path(), "Project", "Build an app", craft_anything_engine::workspace::TargetRef::None)
+                .unwrap();
+        ws.manifest.status = Status::Failed;
+        let mut app = crate::demo::app(crate::demo::engine(craft_anything_engine::Mode::Beginner, true));
+        let tokens = Tokens::get(&egui::Context::default());
+
+        assert_eq!(status_shown(&app, &ws, &tokens).0, "Failed");
+        assert_ne!(status_shown(&app, &ws, &tokens).0, Status::NeedsYou.label());
+        app.asking.insert(ws.root.clone());
+        assert_eq!(status_shown(&app, &ws, &tokens).0, "Needs you");
     }
 
     #[test]

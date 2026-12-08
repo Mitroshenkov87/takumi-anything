@@ -92,8 +92,8 @@ pub fn show(app: &mut CraftApp, ui: &mut Ui) {
             for ws in app.projects.clone().iter() {
                 let m = &ws.manifest;
                 let (label, fg, _) = status_shown(app, ws, &t);
-                // What needs the person is said in words, not only a dot.
-                let urgent = matches!(label, "Needs you" | "Interrupted");
+                // Questions, interruptions and failures are said in words, not only a dot.
+                let urgent = matches!(label, "Needs you" | "Interrupted" | "Failed");
                 let r = row(ui, crate::make::project_icon(m), &m.name, Some((fg, label, urgent)), open_root.as_ref() == Some(&ws.root)).on_hover_text(format!(
                     "{} · {}",
                     m.request,

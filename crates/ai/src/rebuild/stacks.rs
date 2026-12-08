@@ -715,6 +715,11 @@ mod tests {
     #[test]
     fn named_stacks_and_placeholders() {
         assert_eq!(asked_for(&words("A tool in Python.")).map(|s| s.name.as_str()), Some("Python"));
+        // 0.7.0 built this one in Rust: the language came before "program", not after "in".
+        for r in ["Write a Python program using turtle that draws lines", "a python script to rename files", "Make it in Python"] {
+            assert_eq!(asked_for(&words(r)).map(|s| s.name.as_str()), Some("Python"), "{r}");
+        }
+        assert_eq!(asked_for(&words("an installer like the Python one")), None);
         assert_eq!(asked_for(&words("a page with react")).map(|s| s.name.as_str()), Some("React + TypeScript (Vite)"));
         assert_eq!(asked_for(&words("a notes app")), None);
         assert_eq!(resolve("godot").map(|s| s.name.as_str()), Some("Godot"));

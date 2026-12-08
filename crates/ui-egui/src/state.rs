@@ -43,6 +43,10 @@ pub struct MakeDraft {
     /// The engine the person picked to build with (else the original's own, or Unity).
     #[serde(default)]
     pub builder: Option<craft_anything_engines::game::Builder>,
+    /// The stack the person picked under "Build with" for anything but a game, by its name in
+    /// the stack table (as the CLI's `--build-with`); none: chosen from the request.
+    #[serde(default)]
+    pub stack: Option<String>,
     /// The builder may generate pictures and 3D models for this game (saved with the project).
     #[serde(default)]
     pub generate_assets: bool,
@@ -147,6 +151,7 @@ impl Default for MakeDraft {
             pictures: Vec::new(),
             found: None,
             builder: None,
+            stack: None,
             generate_assets: false,
             assets_by_builder: None,
             skip_ghidra: false,

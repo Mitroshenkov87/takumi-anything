@@ -736,6 +736,7 @@ pub struct CraftApp {
     applied_theme: Option<ThemeKind>,
     /// The system's light or dark appearance, read each frame: the System theme follows it.
     system_theme: Option<egui::Theme>,
+    settings_was_open: bool,
     started: bool,
 }
 
@@ -864,6 +865,7 @@ impl CraftApp {
             last_view: None,
             applied_theme: None,
             system_theme: None,
+            settings_was_open: false,
             started: false,
         };
         // A config.toml that couldn't be read or set aside is said here, where the person is
@@ -1652,6 +1654,14 @@ impl CraftApp {
         self.jobs.spawn("Read AI settings", false, move |_| Ok(backends(&hub)));
     }
 
+    fn reload_ai_from_disk(&mut self) {
+        let hub = self.hub.clone();
+        self.jobs.spawn("Read AI settings", false, move |_| {
+            hub.reload_ai_from_disk().map_err(|error| error.for_people())?;
+            Ok(backends(&hub))
+        });
+    }
+
     /// Find out which API backends have a key saved in the app, rather than only in the environment
     /// (in the background: the keychain can be slow). Run after the backends are read.
     pub fn check_backend_keys(&mut self) {
@@ -1989,6 +1999,24 @@ impl CraftApp {
                 }
             }
             return false;
+        }
+        let model_changed = |name: &str| {
+            let old = self
+                .backends
+                .iter()
+                .find(|backend| backend.name == name)
+                .map(|backend| (backend.model.as_str(), self.backend_options.get(name).and_then(|options| options.cli_model.as_deref())));
+            let new = backends
+                .iter()
+                .find(|backend| backend.name == name)
+                .map(|backend| (backend.model.as_str(), options.get(name).and_then(|options| options.cli_model.as_deref())));
+            old != new
+        };
+        if self.model_picker.as_ref().is_some_and(|(name, _)| model_changed(name)) {
+            self.model_picker = None;
+        }
+        if self.agent_model_picker.as_ref().is_some_and(|picker| model_changed(&picker.context.backend.config.name)) {
+            self.agent_model_picker = None;
         }
         self.backends_read = read;
         if self.state.backend.as_ref().is_some_and(|n| !backends.iter().any(|c| &c.name == n)) {
@@ -2471,6 +2499,11 @@ impl CraftApp {
                     self.detect_backends();
                 }
             }
+        }
+        let settings_opened = self.state.settings_open && !self.settings_was_open;
+        self.settings_was_open = self.state.settings_open;
+        if settings_opened && !self.headless {
+            self.reload_ai_from_disk();
         }
         // eframe reports the system's appearance in each frame's input, and again when it changes.
         self.system_theme = ctx.system_theme();
@@ -3316,6 +3349,67 @@ mod backend_snapshot_tests {
         assert_eq!(app.backends.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["New"]);
         app.handle_done(jobs::Finished { job: 3, result: Ok(snapshot(11, "Newer")) });
         assert_eq!(app.backends.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Newer"]);
+    }
+
+    #[test]
+    fn a_backend_refresh_closes_only_a_picker_whose_model_changed() {
+        let mut app = configured_app();
+        app.model_picker = Some(("First".into(), Some(vec!["first-old".into()])));
+
+        app.hub.set_model("Second", "second-new").unwrap();
+        app.handle_done(jobs::Finished { job: 0, result: Ok(backends(&app.hub)) });
+        assert!(app.model_picker.is_some(), "another backend's edit keeps this picker");
+
+        app.hub.set_model("First", "first-new").unwrap();
+        app.handle_done(jobs::Finished { job: 0, result: Ok(backends(&app.hub)) });
+        assert!(app.model_picker.is_none(), "an external model change closes the stale picker");
+    }
+
+    #[test]
+    fn opening_settings_applies_a_model_changed_by_another_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let engine = std::sync::Arc::new(craft_anything_engine::Engine::new(craft_anything_engine::testing::session()));
+        let hub = std::sync::Arc::new(craft_anything_ai::AiHub::with_stores(
+            engine.clone(),
+            path.clone(),
+            craft_anything_ai::KeyStore::file_only(dir.path().join("keys.toml")),
+        ));
+        hub.add_backend(
+            BackendConfig {
+                name: "API".into(),
+                kind: craft_anything_ai::BackendKind::OpenaiCompatible,
+                model: "old-model".into(),
+                base_url: None,
+                ssh_host: None,
+                enabled: true,
+            },
+            None,
+        )
+        .unwrap();
+        let mut app = CraftApp::new(engine, hub);
+        app.persist = false;
+        app.headless = false;
+        app.started = true;
+        app.backends = app.hub.backends();
+        app.model_picker = Some(("API".into(), Some(vec!["old-model".into()])));
+        let mut external = craft_anything_engine::Settings::load_from(&path);
+        let mut config = craft_anything_ai::AiConfig::from_settings(&external);
+        config.backends.iter_mut().find(|entry| entry.config.name == "API").unwrap().config.model = "new-model".into();
+        external.ai = config.to_table().unwrap();
+        external.save_to(&path).unwrap();
+
+        app.state.settings_open = true;
+        app.tick(&egui::Context::default());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.backends.iter().any(|backend| backend.name == "API" && backend.model == "old-model") && Instant::now() < deadline {
+            app.take_finished_jobs();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        app.take_finished_jobs();
+
+        assert!(app.backends.iter().any(|backend| backend.name == "API" && backend.model == "new-model"), "{:?}", app.backends);
+        assert!(app.model_picker.is_none(), "the stale model picker closes");
     }
 
     /// #2341: opening a file (`open_path`) or website (`run_tool("web_site_open", Route::Chat)`)

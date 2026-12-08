@@ -34,6 +34,14 @@ pub(super) fn first_stack(kinds: &KindRegistry, ws: &Workspace, deep: bool) -> O
     found.map(|s| s.name.as_str()).or_else(|| kinds.choose(&m.request, &m.target, deep).map(|(_, stack)| stack))
 }
 
+/// The stack a later message asks for by name ("make it in Python") when it isn't the project's
+/// own; `None` for a message that names none, or the project's first request said again.
+pub(super) fn stack_asked_in(kinds: &KindRegistry, ws: &Workspace, message: Option<&str>) -> Option<&'static str> {
+    let m = &ws.manifest;
+    let message = message.filter(|t| t.trim() != m.request.trim())?;
+    kinds.named(message, &m.target).filter(|asked| *asked != m.stack)
+}
+
 /// Whether `folder` already holds a project (its `craft.json` is there).
 pub fn has_project(folder: &Path) -> bool {
     folder.join(craft_anything_engine::workspace::MANIFEST).is_file()
@@ -141,5 +149,22 @@ mod tests {
         assert_eq!(assets_source(Some("builder")).unwrap(), Some(true));
         assert_eq!(assets_source(Some("Service")).unwrap(), Some(false));
         assert!(assets_source(Some("both")).is_err());
+    }
+
+    /// A Python request built as Rust: the person asks for Python in a later message, and the
+    /// first stack's request said again, or a message naming no stack, changes nothing.
+    #[test]
+    fn a_later_message_naming_a_stack_moves_the_project_to_it() {
+        let d = tempfile::tempdir().unwrap();
+        let kinds = KindRegistry::built_in();
+        let (_, first) = kinds.choose("Write a Python program using turtle", &TargetRef::None, true).unwrap();
+        assert_eq!(first, "Python", "the first request already names it");
+        let mut ws = Workspace::create(d.path(), "Lines", "Draw random lines", TargetRef::None).unwrap();
+        ws.manifest.stack = "Rust + egui (eframe)".into();
+        assert_eq!(stack_asked_in(&kinds, &ws, Some("Make it in Python instead")), Some("Python"));
+        assert_eq!(stack_asked_in(&kinds, &ws, Some("bigger lines")), None);
+        assert_eq!(stack_asked_in(&kinds, &ws, None), None);
+        ws.manifest.stack = "Python".into();
+        assert_eq!(stack_asked_in(&kinds, &ws, Some("Make it in Python")), None, "already Python");
     }
 }

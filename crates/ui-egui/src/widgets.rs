@@ -111,12 +111,19 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Every dropdown field: egui's combo box with our arrow, and a list whose rows are
+/// Every dropdown field: egui's combo box with our arrow, and a scrollable list whose rows are
 /// [`menu_item`]s sitting close together.
 pub fn dropdown(id_salt: impl egui::AsIdSalt) -> egui::ComboBox {
-    egui::ComboBox::from_id_salt(id_salt).icon(combo_icon).popup_style(egui::style::StyleModifier::from(|s: &mut egui::Style| {
-        s.spacing.item_spacing.y = theme::space::XXS;
-    }))
+    egui::ComboBox::from_id_salt(id_salt).icon(combo_icon).height(theme::DROPDOWN_HEIGHT).popup_style(egui::style::StyleModifier::from(
+        |s: &mut egui::Style| {
+            s.spacing.item_spacing.y = theme::space::XXS;
+        },
+    ))
+}
+
+/// The usual list height, reduced further when the viewport itself is shorter.
+pub fn dropdown_height(ui: &Ui) -> f32 {
+    theme::DROPDOWN_HEIGHT.min((ui.ctx().content_rect().height() - 2.0 * theme::space::SM).max(ControlSize::Medium.height()))
 }
 
 /// A drop-down with the shared control size, bounded by its caller's slot.
@@ -152,7 +159,7 @@ pub fn combo<R>(
         let spacing = ui.spacing();
         let label_width = (width - 2.0 * spacing.button_padding.x - spacing.icon_width - spacing.icon_spacing).max(0.0);
         let selected = selected.into().into_galley(ui, Some(egui::TextWrapMode::Truncate), label_width, egui::TextStyle::Button);
-        combo.width(width).selected_text(selected).icon(combo_icon).show_ui(ui, add)
+        combo.width(width).height(dropdown_height(ui)).selected_text(selected).icon(combo_icon).show_ui(ui, add)
     })
     .inner
 }

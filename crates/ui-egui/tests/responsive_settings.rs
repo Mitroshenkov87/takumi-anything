@@ -67,6 +67,7 @@ fn settings_fits_and_remains_usable_in_each_viewport_and_language() {
         focused_about_survives_a_round_trip(mode, &mut review_failures);
         path_draft_survives_row_layout_changes(mode, &mut review_failures);
         configured_model_choices_fit(mode, &mut review_failures);
+        model_picker_link_and_popup_fit(mode, &mut review_failures);
     }
     for mode in [Mode::Beginner, Mode::Experienced] {
         let mut failures = Vec::new();
@@ -661,6 +662,56 @@ fn path_draft_survives_row_layout_changes(mode: Mode, failures: &mut Vec<String>
         screenshot(&mut h, &format!("followup-ghidra-{name}"));
         // Remember the updated cursor for the next orientation transition.
         cursor = egui::TextEdit::load_state(&h.ctx, focused).unwrap().cursor.char_range();
+    }
+}
+
+fn model_picker_link_and_popup_fit(mode: Mode, failures: &mut Vec<String>) {
+    let long = format!("local/{}", "configured-model-name-".repeat(10));
+    let other = "local/another-model".to_string();
+    let mut h = harness(mode, egui::vec2(900.0, 320.0), 1.0, "en");
+    h.state()
+        .hub
+        .add_backend(
+            craft_anything_ai::BackendConfig {
+                name: "Box".into(),
+                kind: craft_anything_ai::BackendKind::OpenaiCompatible,
+                model: long.clone(),
+                base_url: Some("http://127.0.0.1:11434/v1".into()),
+                ssh_host: None,
+                enabled: true,
+            },
+            None,
+        )
+        .unwrap();
+    h.state_mut().backends = h.state().hub.backends();
+    h.state_mut().state.settings_tab = SettingsTab::Ai;
+    let mut models = vec![long.clone(), other.clone()];
+    models.extend((0..100).map(|n| format!("local/model-{n}")));
+    h.state_mut().model_picker = Some(("Box".into(), Some(models)));
+    h.run_steps(4);
+
+    h.get_by_value(&long).scroll_to_me();
+    h.run_steps(4);
+    let combo = h.get_by_value(&long).rect();
+    let cancel = h.get_by_label("Cancel").rect();
+    if cancel.height() > combo.height() || cancel.intersects(combo) {
+        failures.push(format!("{mode:?}/model-cancel: Cancel wraps or is squeezed: {cancel:?} beside {combo:?}"));
+    }
+
+    h.get_by_value(&long).click();
+    h.run_steps(4);
+    let viewport = h.ctx.content_rect();
+    let mut popup_text = false;
+    for shape in &h.output().shapes {
+        if matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == other) {
+            popup_text = true;
+            if !viewport.contains_rect(shape.clip_rect) {
+                failures.push(format!("{mode:?}/model-popup-height: popup clip {:?} exceeds {viewport:?}", shape.clip_rect));
+            }
+        }
+    }
+    if !popup_text {
+        failures.push(format!("{mode:?}/model-popup-height: the open list did not draw its second model"));
     }
 }
 
